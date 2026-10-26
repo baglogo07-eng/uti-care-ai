@@ -1,0 +1,21 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Screening Received</title>
+</head>
+<body>
+    <h1>Screening Responses Received</h1>
+
+    <p>These responses have not yet been clinically evaluated.</p>
+
+    <ul>
+        {% for question, answer in answers.items() %}
+            <li>{{ question }}: {{ answer }}</li>
+        {% endfor %}
+    </ul>
+
+    <p>Prototype only. No clinical decision has been made.</p>
+</body>
+</html>

@@ -1,8 +1,8 @@
-from flask import Flask, render_template, request
+from flask import Flask, render_template, request, redirect, url_for, session
 
 app = Flask(__name__)
 
-
+app.secret_key = 'development-only-change-this-before-deployment'
 @app.route('/')
 def index():  # put application's code here
     return render_template('intake.html')
@@ -12,11 +12,16 @@ def submit():
         age = request.form.get('age')
         symptoms = request.form.get('symptoms')
 
-        return render_template(
-            'results.html',
-            age=age,
-            symptoms=symptoms
-        )
+
+        if not age or not symptoms:
+                return 'Please complete all fields.', 400
+
+        session['intake'] = {
+            'age': age,
+            'symptoms': symptoms
+        }
+
+        return redirect(url_for('questionnaire'))
 
 @app.route('/questionnaire')
 def questionnaire():
@@ -30,7 +35,13 @@ def screening():
         'vomiting',
         'pregnancy',
         'retention',
-        'severe_illness'
+        'severe_illness',
+        'blood_urine',
+        'pelvic_pain',
+        'recent_uti',
+        'kidney_catheter',
+        'immune_system',
+        'genital_symptoms'
     ]
 
     answers = {
@@ -43,10 +54,21 @@ def screening():
         return 'Please answer every question.', 400
 
     # Temporary display for development only.
+
+    session['screening'] = answers
+
+    patient_record = {
+        'intake': session.get('intake', {}),
+        'screening': session['screening']
+    }
+
     return render_template(
         'screening_results.html',
-        answers=answers
+        answers=answers,
+        patient=patient_record
     )
+
+
 
 if __name__ == '__main__':
     app.run(debug=True)

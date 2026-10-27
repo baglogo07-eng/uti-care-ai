@@ -17,5 +17,19 @@
     </ul>
 
     <p>Prototype only. No clinical decision has been made.</p>
+
+<h2>Patient Intake Summary</h2>
+
+<p>Age: {{ patient.intake.age }}</p>
+<p>Initial symptoms: {{ patient.intake.symptoms }}</p>
+
+<h2>Safety Screening</h2>
+
+<ul>
+    {% for question, answer in patient.screening.items() %}
+        <li>{{ question }}: {{ answer }}</li>
+    {% endfor %}
+</ul>
+
 </body>
 </html>

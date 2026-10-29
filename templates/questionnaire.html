@@ -62,18 +62,14 @@
             <form action="/screening" method="POST">
 
                 {% set questions = [
+                    ("confusion", "Are you experiencing new confusion or difficulty thinking clearly?"),
+                    ("collapse", "Have you fainted or collapsed?"),
+                    ("breathing_difficulty", "Are you having severe difficulty breathing?"),
                     ("fever", "Do you have a fever or shaking chills?"),
                     ("flank_pain", "Do you have pain in your back or side below your ribs?"),
-                    ("vomiting", "Are you vomiting or unable to keep fluids down?"),
-                    ("pregnancy", "Are you pregnant, or could you be pregnant?"),
+                    ("vomiting", "Are you repeatedly vomiting or unable to keep fluids down?"),
                     ("retention", "Are you unable to urinate despite needing to?"),
-                    ("severe_illness", "Are you feeling extremely weak, faint, confused, or severely ill?"),
-                    ("blood_urine", "Have you noticed blood in your urine?"),
-                    ("pelvic_pain", "Do you have severe abdominal or pelvic pain?"),
-                    ("recent_uti", "Have you been treated for a UTI recently?"),
-                    ("kidney_catheter", "Do you have kidney disease or a urinary catheter?"),
-                    ("immune_system", "Do you have a weakened immune system?"),
-                    ("genital_symptoms", "Do you have unusual genital discharge, sores, or irritation?")
+                    ("pelvic_pain", "Do you have severe abdominal or pelvic pain?")
                 ] %}
 
                 {% for name, question in questions %}
@@ -81,7 +77,7 @@
                     <h5 class="mb-3">{{ loop.index }}. {{ question }}</h5>
 
                     <div class="row g-2">
-                        {% for answer in ["Yes", "No", "Not sure"] %}
+                        {% for answer in ["Yes", "No"] %}
                         <div class="col-4">
                             <input type="radio"
                                    class="btn-check"

@@ -1,4 +1,5 @@
 from flask import Flask, render_template, request, redirect, url_for, session
+from services.safety import evaluate_safety
 
 app = Flask(__name__)
 
@@ -30,18 +31,14 @@ def questionnaire():
 @app.route('/screening', methods=['POST'])
 def screening():
     questions = [
+        'confusion',
+        'collapse',
+        'breathing_difficulty',
         'fever',
         'flank_pain',
         'vomiting',
-        'pregnancy',
         'retention',
-        'severe_illness',
-        'blood_urine',
-        'pelvic_pain',
-        'recent_uti',
-        'kidney_catheter',
-        'immune_system',
-        'genital_symptoms'
+        'pelvic_pain'
     ]
 
     answers = {
@@ -49,14 +46,24 @@ def screening():
         for question in questions
     }
 
-    if any(answer not in ('Yes', 'No', 'Not sure')
-           for answer in answers.values()):
-        return 'Please answer every question.', 400
+    if any(answer not in ('Yes', 'No') for answer in answers.values()):
+        return 'Please answer every safety question.', 400
 
-    # Temporary display for development only.
+    # Run the safety screening
+    safety_result = evaluate_safety(answers)
 
+    # Save the answers and result
     session['screening'] = answers
+    session['safety_result'] = safety_result
 
+    # Route flagged patients
+    if safety_result['status'] in ('EMERGENCY', 'URGENT'):
+        return render_template(
+            'safety_result.html',
+            safety=safety_result
+        )
+
+    # Temporary result page for patients who can continue
     patient_record = {
         'intake': session.get('intake', {}),
         'screening': session['screening']
@@ -67,8 +74,3 @@ def screening():
         answers=answers,
         patient=patient_record
     )
-
-
-
-if __name__ == '__main__':
-    app.run(debug=True)

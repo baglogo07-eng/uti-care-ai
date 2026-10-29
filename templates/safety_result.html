@@ -1,0 +1,123 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+
+    <title>UTI Care AI | Safety Screening</title>
+
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"
+          rel="stylesheet">
+
+    <style>
+        body {
+            background-color: #f4f6f9;
+            min-height: 100vh;
+        }
+
+        .result-card {
+            max-width: 700px;
+            margin: 80px auto;
+            border-radius: 16px;
+            overflow: hidden;
+        }
+
+        .result-header {
+            padding: 30px;
+            color: white;
+            text-align: center;
+        }
+
+        .emergency {
+            background-color: #b42318;
+        }
+
+        .urgent {
+            background-color: #b45309;
+        }
+
+        .result-body {
+            padding: 35px;
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="container">
+
+    <div class="card shadow result-card">
+
+        {% if safety.status == "EMERGENCY" %}
+
+        <div class="result-header emergency">
+            <h1>Emergency Medical Evaluation</h1>
+            <p class="mb-0">Your safety screening identified emergency warning signs.</p>
+        </div>
+
+        <div class="result-body">
+
+            <h3>Seek emergency medical care immediately.</h3>
+
+            <p>
+                Your reported symptoms may indicate a serious
+                medical condition requiring immediate evaluation.
+            </p>
+
+            <div class="alert alert-danger">
+                If you are experiencing a medical emergency,
+                call 911 or your local emergency number.
+                Do not drive yourself if you are faint,
+                confused, or severely ill.
+            </div>
+
+            <p>
+                Your routine virtual UTI assessment has been stopped.
+            </p>
+
+        </div>
+
+        {% elif safety.status == "URGENT" %}
+
+        <div class="result-header urgent">
+            <h1>Prompt Medical Evaluation Recommended</h1>
+            <p class="mb-0">Your safety screening identified symptoms requiring further evaluation.</p>
+        </div>
+
+        <div class="result-body">
+
+            <h3>Please seek prompt medical assessment.</h3>
+
+            <p>
+                Some symptoms may suggest a condition that needs in-person evaluation.
+            </p>
+
+            <div class="alert alert-warning">
+                Contact a healthcare professional promptly
+                or seek an appropriate urgent-care service.
+                Some symptoms may require an emergency department.
+                If you become severely ill, seek emergency care.
+            </div>
+
+            <p>
+                Your routine virtual UTI assessment has been stopped.
+            </p>
+
+        </div>
+
+        {% endif %}
+
+        <div class="card-footer text-center p-3">
+            <small class="text-muted">
+                UTI Care AI — Educational prototype using fictional patients.
+                This screening does not provide a medical diagnosis.
+            </small>
+        </div>
+
+    </div>
+
+</div>
+
+</body>
+</html>

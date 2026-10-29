@@ -11,15 +11,9 @@ def index():  # put application's code here
 @app.route('/submit', methods=['POST'])
 def submit():
         age = request.form.get('age')
-        symptoms = request.form.get('symptoms')
-
-
-        if not age or not symptoms:
-                return 'Please complete all fields.', 400
 
         session['intake'] = {
             'age': age,
-            'symptoms': symptoms
         }
 
         return redirect(url_for('questionnaire'))

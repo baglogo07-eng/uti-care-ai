@@ -1,0 +1,60 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>U Screen | Symptom Assessment</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+
+<body>
+    <div class="container">
+        <h1 style="color: #087f8c;">U Screen</h1>
+        <p>Virtual Urgent Care Screening</p>
+
+        <div class="screening-intro">
+            <h2>Initial Safety Screening Complete</h2>
+            <p>
+                Based on your responses, no immediate safety concerns
+                were identified by this screening.
+            </p>
+
+            <h3>Let's learn a little more about you.</h3>
+            <p>
+                We'll ask about your urinary symptoms and medical
+                history to prepare information for a healthcare professional.
+            </p>
+            <p>
+                This screening does not replace a medical evaluation.
+            </p>
+        </div>
+
+        <h2>UTI Symptom Assessment</h2>
+        <p>Please answer the following three questions.</p>
+
+        <form action="/uti-symptoms" method="POST">
+
+            <div class="question">
+                <p>1. Do you experience pain or burning when urinating?</p>
+                <label><input type="radio" name="dysuria" value="Yes" required> Yes</label>
+                <label><input type="radio" name="dysuria" value="No"> No</label>
+            </div>
+
+            <div class="question">
+                <p>2. Have you recently started urinating more often at night?</p>
+                <label><input type="radio" name="nocturia" value="Yes" required> Yes</label>
+                <label><input type="radio" name="nocturia" value="No"> No</label>
+            </div>
+
+            <div class="question">
+                <p>3. Have you noticed cloudy urine?</p>
+                <label><input type="radio" name="cloudy_urine" value="Yes" required> Yes</label>
+                <label><input type="radio" name="cloudy_urine" value="No"> No</label>
+            </div>
+
+            <button type="submit">Continue to Medical History</button>
+        </form>
+    </div>
+</body>
+</html>

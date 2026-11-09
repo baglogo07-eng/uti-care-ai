@@ -16,7 +16,6 @@ URGENT_FLAGS = {
 }
 
 
-
 def evaluate_safety(answers):
     """
     Evaluate structured safety answers.

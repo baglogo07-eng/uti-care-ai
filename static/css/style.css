@@ -1,0 +1,83 @@
+/* U Screen - Main Styles */
+
+body {
+    background-color: #f6f8fb;
+    font-family: Arial, sans-serif;
+    color: #15324f;
+    margin: 0;
+}
+
+/* Main content container */
+.container {
+    max-width: 650px;
+    margin: 60px auto;
+    padding: 35px;
+    background-color: white;
+    border-radius: 16px;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, 0.08);
+}
+
+/* Headings */
+h1, h2, h3 {
+    color: #15324f;
+}
+
+/* Form fields */
+input {
+    padding: 12px;
+    border: 1px solid #ccd6df;
+    border-radius: 8px;
+}
+
+/* Buttons */
+button {
+    background-color: #087f8c;
+    color: white;
+    padding: 14px 24px;
+    border: none;
+    border-radius: 10px;
+    cursor: pointer;
+    font-size: 16px;
+}
+
+button:hover {
+    background-color: #066773;
+}
+/* Safety questionnaire */
+
+.question {
+    background-color: #eaf5f5;
+    border-left: 5px solid #087f8c;
+    padding: 18px;
+    margin-bottom: 16px;
+    border-radius: 10px;
+}
+
+.question p {
+    font-weight: bold;
+    margin-top: 0;
+}
+
+.question label {
+    display: inline-block;
+    margin-right: 20px;
+    margin-top: 8px;
+}
+.screening-question[hidden] {
+    display: none !important;
+}
+/* U Screen brand colors */
+
+.btn-success {
+    background-color: #087f8c !important;
+    border-color: #087f8c !important;
+}
+
+.btn-success:hover {
+    background-color: #066773 !important;
+    border-color: #066773 !important;
+}
+
+.text-primary {
+    color: #087f8c !important;
+}

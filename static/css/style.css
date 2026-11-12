@@ -81,3 +81,61 @@ button:hover {
 .text-primary {
     color: #087f8c !important;
 }
+/* Patient intake form */
+
+.container {
+    max-width: 600px;
+    margin: 70px auto;
+    padding: 40px;
+    background: white;
+    border-radius: 18px;
+    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.08);
+}
+
+h1 {
+    color: #15324f;
+    margin-bottom: 15px;
+}
+
+form {
+    margin-top: 30px;
+}
+
+label {
+    display: block;
+    font-weight: 600;
+    margin-bottom: 8px;
+    color: #15324f;
+}
+
+input {
+    width: 100%;
+    padding: 13px;
+    margin-bottom: 20px;
+    border: 1px solid #ccd6df;
+    border-radius: 9px;
+    font-size: 16px;
+    box-sizing: border-box;
+}
+
+input:focus {
+    outline: none;
+    border-color: #087f8c;
+    box-shadow: 0 0 0 3px rgba(8, 127, 140, 0.12);
+}
+
+button {
+    width: 100%;
+    padding: 15px;
+    background: #087f8c;
+    color: white;
+    border: none;
+    border-radius: 10px;
+    font-size: 16px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+button:hover {
+    background: #066773;
+}

@@ -1,0 +1,87 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>U Screen | All Patients</title>
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='css/style.css') }}">
+    <style>
+        body {
+            background: #f4f7fb;
+            font-family: Arial, sans-serif;
+            color: #243247;
+        }
+        main {
+            max-width: 1000px;
+            margin: 40px auto;
+            padding: 20px;
+        }
+        .panel {
+            background: white;
+            padding: 24px;
+            border-radius: 12px;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+        }
+        th, td {
+            padding: 14px;
+            border-bottom: 1px solid #e5e7eb;
+            text-align: left;
+        }
+        a { color: #087f8c; }
+    </style>
+</head>
+<body>
+<main>
+    <a href="{{ url_for('clinician_dashboard') }}">
+        ← Back to Dashboard
+    </a>
+
+    <h1>All Patients</h1>
+    <p>Recorded patient encounters</p>
+
+    <section class="panel">
+        <table>
+            <thead>
+                <tr>
+                    <th>Patient</th>
+                    <th>Age</th>
+                    <th>Encounter</th>
+                    <th>Record</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for patient in patients %}
+                <tr>
+                    <td>
+                        {{ patient.first_name | default('Patient', true) }}
+                        {{ patient.last_name | default('', true) }}
+                    </td>
+                    <td>
+                        {{ patient.age | default('Not recorded', true) }}
+                    </td>
+                    <td>
+                        {{ patient.created_at | default('Not recorded', true) }}
+                    </td>
+                    <td>
+                        <a href="{{ url_for('clinician_encounter',
+                                           encounter_id=patient.encounter_id) }}">
+                            View Encounter
+                        </a>
+                    </td>
+                </tr>
+                {% else %}
+                <tr>
+                    <td colspan="4">No patients found.</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </section>
+</main>
+</body>
+</html>

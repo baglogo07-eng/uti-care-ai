@@ -228,7 +228,7 @@ Do not summarize the patient's medical history.
 Do not generate a diagnosis or treatment plan.
 """
 
-app = Flask(__name__)
+app = Flask(__name__, template_folder="templates")
 
 def save_soap_note(encounter_id, soap_note):
     result = supabase.table('soap_notes').insert({
@@ -399,6 +399,118 @@ def generate_soap():
         return jsonify({
             "error": "Unable to prepare SOAP note."
         }), 503
+
+@app.route('/clinician')
+def clinician_dashboard():
+    # Development preview only.
+    # Add clinician authentication before deploying.
+    encounters_result = (
+        supabase.table("encounters")
+        .select("*")
+        .order("created_at", desc=True)
+        .execute()
+    )
+
+    notes_result = (
+        supabase.table("soap_notes")
+        .select("encounter_id, review_status")
+        .execute()
+    )
+
+    encounters = encounters_result.data or []
+    notes = notes_result.data or []
+
+    pending_count = sum(
+        1 for note in notes
+        if note.get("review_status") == "pending"
+    )
+
+    return render_template(
+        "clinician.html",
+        total_patients=len(encounters),
+        pending_count=pending_count,
+        recent_encounters=encounters[:5]
+    )
+
+
+@app.route('/clinician/patients')
+def clinician_patients():
+    # Development preview only.
+    encounters_result = (
+        supabase.table("encounters")
+        .select("*")
+        .order("created_at", desc=True)
+        .execute()
+    )
+
+    patients = encounters_result.data or []
+
+    return render_template(
+        "clinician_patients.html",
+        patients=patients
+    )
+
+
+@app.route('/clinician/encounter/<encounter_id>')
+def clinician_encounter(encounter_id):
+    # Development preview only.
+    # Retrieve data for the selected encounter.
+    encounter_result = (
+        supabase.table("encounters")
+        .select("*")
+        .eq("encounter_id", encounter_id)
+        .limit(1)
+        .execute()
+    )
+
+    encounters = encounter_result.data or []
+
+    if not encounters:
+        return "Encounter not found", 404
+
+    encounter = encounters[0]
+
+    safety_result = (
+        supabase.table("safety_screenings")
+        .select("*")
+        .eq("encounter_id", encounter_id)
+        .limit(1)
+        .execute()
+    )
+
+    symptoms_result = (
+        supabase.table("uti_symptoms")
+        .select("*")
+        .eq("encounter_id", encounter_id)
+        .limit(1)
+        .execute()
+    )
+
+    notes_result = (
+        supabase.table("soap_notes")
+        .select("*")
+        .eq("encounter_id", encounter_id)
+        .order("created_at", desc=True)
+        .limit(1)
+        .execute()
+    )
+
+    transcript_result = (
+        supabase.table("interview_messages")
+        .select("*")
+        .eq("encounter_id", encounter_id)
+        .order("created_at")
+        .execute()
+    )
+
+    return render_template(
+        "clinician_encounter.html",
+        encounter=encounter,
+        safety=(safety_result.data or [None])[0],
+        symptoms=(symptoms_result.data or [None])[0],
+        note=(notes_result.data or [None])[0],
+        transcript=transcript_result.data or []
+    )
 
 app.secret_key = 'development-only-change-this-before-deployment'
 @app.route('/')
@@ -724,3 +836,6 @@ def save_voice_message():
     except Exception:
         app.logger.exception('Failed to save voice transcript')
         return jsonify({'error': 'Unable to save transcript.'}), 503
+
+    if __name__ == "__main__":
+        app.run(debug=True, port=5000)

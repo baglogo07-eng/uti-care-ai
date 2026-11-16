@@ -1,0 +1,176 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>U Screen | Encounter Review</title>
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='css/style.css') }}">
+    <style>
+        body {
+            background: #f4f7fb;
+            font-family: Arial, sans-serif;
+            color: #243247;
+        }
+        main {
+            max-width: 1000px;
+            margin: 40px auto;
+            padding: 20px;
+        }
+        .panel {
+            background: white;
+            padding: 24px;
+            border-radius: 12px;
+            margin: 20px 0;
+            box-shadow: 0 2px 10px rgba(0,0,0,.05);
+        }
+        .passed { color: #167347; font-weight: bold; }
+        .note-field { margin: 20px 0; }
+        .note-field p, .message p {
+            white-space: pre-wrap;
+            line-height: 1.6;
+        }
+        .symptom {
+            display: flex;
+            justify-content: space-between;
+            padding: 12px 0;
+            border-bottom: 1px solid #e5e7eb;
+        }
+        .message {
+            padding: 14px;
+            border-bottom: 1px solid #e5e7eb;
+        }
+        a { color: #087f8c; }
+        .muted { color: #667085; }
+    </style>
+</head>
+<body>
+<main>
+    <a href="{{ url_for('clinician_patients') }}">
+        ← All Patients
+    </a>
+
+    <h1>
+        {{ encounter.first_name | default('Patient', true) }}
+        {{ encounter.last_name | default('', true) }}
+    </h1>
+    <p class="muted">
+        Age: {{ encounter.age | default('Not recorded', true) }}
+    </p>
+
+    <section class="panel">
+        <h2>Safety Screening</h2>
+
+        {% if safety %}
+            {% set outcome = safety.get('result',
+                               safety.get('safety_result',
+                               safety.get('status', ''))) %}
+
+            {% if outcome | upper == 'CONTINUE' %}
+                <p class="passed">✓ Preliminary screening passed</p>
+                <p>
+                    Patient completed the preliminary safety screening
+                    with no red-flag symptoms requiring escalation
+                    under U Screen's screening rules.
+                </p>
+                <p class="muted">
+                    Screened for altered mental status, collapse,
+                    breathing difficulty, fever, flank pain,
+                    vomiting, urinary retention, and pelvic pain.
+                </p>
+            {% else %}
+                <p>
+                    Recorded screening outcome:
+                    {{ outcome or 'Not recorded' }}
+                </p>
+            {% endif %}
+        {% else %}
+            <p>Safety screening not recorded.</p>
+        {% endif %}
+    </section>
+
+    <section class="panel">
+        <h2>UTI Symptom Screening</h2>
+
+        {% if symptoms %}
+            {% for key, label in [
+                ('dysuria', 'Dysuria'),
+                ('nocturia', 'Nocturia'),
+                ('cloudy_urine', 'Cloudy Urine')
+            ] %}
+            <div class="symptom">
+                <strong>{{ label }}</strong>
+                <span>
+                    {% set value = symptoms.get(key) %}
+                    {% if value is sameas true %}
+                        Yes
+                    {% elif value is sameas false %}
+                        No
+                    {% elif value is none %}
+                        Not recorded
+                    {% else %}
+                        {{ value }}
+                    {% endif %}
+                </span>
+            </div>
+            {% endfor %}
+        {% else %}
+            <p>UTI symptoms not recorded.</p>
+        {% endif %}
+    </section>
+
+    <section class="panel">
+        <h2>AI-Generated SOAP Note</h2>
+
+        {% if note %}
+            <p class="muted">
+                Review status:
+                {{ note.review_status or 'Pending' }}
+            </p>
+
+            {% for key, label in [
+                ('chief_complaint', 'Chief Complaint'),
+                ('hpi', 'History of Present Illness'),
+                ('relevant_history', 'Relevant Medical History'),
+                ('objective', 'Objective'),
+                ('assessment', 'Assessment'),
+                ('plan', 'Plan')
+            ] %}
+            <div class="note-field">
+                <h3>{{ label }}</h3>
+                <p>{{ note.get(key) or 'Not recorded' }}</p>
+            </div>
+            {% endfor %}
+        {% else %}
+            <p>No SOAP note has been generated for this encounter.</p>
+        {% endif %}
+    </section>
+
+    <section class="panel">
+        <h2>AI Interview Transcript</h2>
+
+        <details>
+            <summary>View Full Interview Transcript</summary>
+
+            {% for message in transcript %}
+            <div class="message">
+                <strong>
+                    {% if message.role == 'user' %}
+                        Patient
+                    {% elif message.role == 'assistant' %}
+                        AI Assistant
+                    {% else %}
+                        {{ message.role }}
+                    {% endif %}
+                </strong>
+                <p>{{ message.content }}</p>
+            </div>
+            {% else %}
+            <p>No interview transcript is available.</p>
+            {% endfor %}
+        </details>
+    </section>
+</main>
+</body>
+</html>

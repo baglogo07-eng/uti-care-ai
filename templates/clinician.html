@@ -1,0 +1,104 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>U Screen | Clinician Dashboard</title>
+    <link rel="stylesheet"
+          href="{{ url_for('static', filename='css/style.css') }}">
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background: #f4f7fb;
+            color: #243247;
+        }
+        .dashboard {
+            max-width: 1100px;
+            margin: 40px auto;
+            padding: 20px;
+        }
+        .cards {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+            gap: 20px;
+            margin: 25px 0;
+        }
+        .card, .panel {
+            background: white;
+            padding: 25px;
+            border-radius: 12px;
+            box-shadow: 0 2px 10px rgba(0,0,0,.06);
+        }
+        .card {
+            display: block;
+            text-decoration: none;
+            color: inherit;
+        }
+        .card:hover {
+            outline: 2px solid #087f8c;
+        }
+        .number {
+            font-size: 36px;
+            font-weight: bold;
+            margin: 10px 0;
+        }
+        .patient-row {
+            display: flex;
+            justify-content: space-between;
+            gap: 16px;
+            padding: 15px 0;
+            border-bottom: 1px solid #e5e7eb;
+        }
+        a { color: #087f8c; }
+        .muted { color: #667085; }
+    </style>
+</head>
+<body>
+<main class="dashboard">
+    <h1>U Screen</h1>
+    <p class="muted">Clinician Dashboard — Development Preview</p>
+
+    <div class="cards">
+        <a class="card"
+           href="{{ url_for('clinician_patients') }}">
+            <h2>Total Patients</h2>
+            <div class="number">{{ total_patients }}</div>
+            <p>View all patients →</p>
+        </a>
+
+        <div class="card">
+            <h2>Pending Reviews</h2>
+            <div class="number">{{ pending_count }}</div>
+            <p class="muted">SOAP notes awaiting review</p>
+        </div>
+    </div>
+
+    <section class="panel">
+        <h2>Recent Encounters</h2>
+
+        {% for patient in recent_encounters %}
+        <div class="patient-row">
+            <div>
+                <strong>
+                    {{ patient.first_name | default('Patient', true) }}
+                    {{ patient.last_name | default('', true) }}
+                </strong>
+                <p class="muted">
+                    Age:
+                    {{ patient.age | default('Not recorded', true) }}
+                </p>
+            </div>
+
+            <a href="{{ url_for('clinician_encounter',
+                                encounter_id=patient.encounter_id) }}">
+                View Encounter
+            </a>
+        </div>
+        {% else %}
+        <p>No patient encounters have been recorded yet.</p>
+        {% endfor %}
+    </section>
+</main>
+</body>
+</html>

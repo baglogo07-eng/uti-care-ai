@@ -3,35 +3,52 @@
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>Patient Intake | UTI Care AI</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Patient Intake | U Screen</title>
     <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
 </head>
 <body>
 <div class="container">
     <h1>Patient Intake</h1>
-    <p>Welcome to U Screen </p>
-    <p>Please complete the following information.</p>
-
-<form action="/submit" method="POST">
+    <nav class="patient-intake-account" aria-label="Patient account">
+        {% if patient_signed_in %}
+        <a href="{{ url_for('patient_dashboard') }}">Patient dashboard</a>
+        <form method="post" action="{{ url_for('patient_logout') }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="patient-account-link">Sign out</button>
+        </form>
+        {% else %}
+        <a href="{{ url_for('patient_login') }}">Patient sign-in</a>
+        <a href="{{ url_for('patient_register') }}">Create an account</a>
+        {% endif %}
+    </nav>
+    {% if intake_request_id %}
+    <p>Enter your details to begin. If you already have a screening in progress, you’ll resume it.</p>
+    {% else %}
+    <p>Complete this form to begin a guest screening.</p>
+    {% endif %}
+    {% if intake_error %}
+    <p class="patient-auth-error" role="alert">{{ intake_error }}</p>
+    {% endif %}
 
-<label for="first_name">First Name:</label>
-<input type="text" id="first_name" name="first_name" required>
+    <form action="{{ url_for('patient_intake' if intake_request_id else 'submit') }}" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {% if intake_request_id %}
+        <input type="hidden" name="intake_request_id" value="{{ intake_request_id }}">
+        {% endif %}
 
-<br><br>
+        <label for="first_name">First name</label>
+        <input type="text" id="first_name" name="first_name" value="{{ first_name | default('') }}"
+               {% if intake_request_id %}maxlength="200"{% endif %} required>
 
-<label for="last_name">Last Name:</label>
-<input type="text" id="last_name" name="last_name" required>
+        <label for="last_name">Last name</label>
+        <input type="text" id="last_name" name="last_name" value="{{ last_name | default('') }}"
+               {% if intake_request_id %}maxlength="200"{% endif %} required>
 
-<br><br>
+        <label for="age">Age</label>
+        <input type="number" id="age" name="age" min="18" max="64" value="{{ age | default('') }}" required>
 
-<label for="age">Age:</label>
-<input type="number" id="age" name="age" min="18" max="64" required>
-
-<br><br>
-
-<button type="submit">Continue</button>
-
+        <button type="submit">{{ 'Continue' if intake_request_id else 'Continue as guest' }}</button>
     </form>
 </div>
 </body>

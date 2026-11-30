@@ -15,7 +15,7 @@ STAFF_PAGES = ("/clinician", "/clinician/patients", "/clinician/encounter/exampl
 FICTIONAL_SESSION = SimpleNamespace(access_token="simulated-session", expires_in=300)
 
 
-class ClinicianAuthTests(unittest.TestCase):
+class AuthTestCase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         spec = importlib.util.spec_from_file_location(
@@ -62,6 +62,8 @@ class ClinicianAuthTests(unittest.TestCase):
         with self.browser.session_transaction(base_url=BASE_URL) as session:
             return session["csrf_token"]
 
+
+class ClinicianAuthTests(AuthTestCase):
     def login(self, role):
         user = SimpleNamespace(app_metadata={"role": role}, user_metadata={"role": "admin"})
         self.password_auth.sign_in_with_password.return_value = SimpleNamespace(

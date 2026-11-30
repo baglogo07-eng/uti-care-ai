@@ -1,10 +1,12 @@
 import os
 import secrets
+from uuid import UUID, uuid4
 import requests
 from supabase import create_client, Client, ClientOptions
+from supabase_auth.errors import AuthApiError
 from openai import OpenAI
 from dotenv import load_dotenv
-from flask import Flask, render_template, request, redirect, url_for, session, jsonify, abort
+from flask import Flask, render_template, request, redirect, url_for, session, jsonify, abort, flash
 from services.safety import evaluate_safety
 load_dotenv()
 supabase_url = os.environ["SUPABASE_URL"]
@@ -236,6 +238,18 @@ app.config.update(
 
 STAFF_COOKIE = "u_screen_staff"
 STAFF_ROLES = ("clinician", "admin")
+PATIENT_COOKIE = "u_screen_patient"
+PATIENT_WORKFLOW_ENDPOINTS = (
+    "questionnaire", "screening", "uti_assessment", "uti_symptoms", "history", "chat",
+    "voice_session", "save_voice_message", "generate_soap",
+)
+PATIENT_PAGE_SIZE = 20
+PATIENT_CONFIRM_URL = os.environ.get(
+    "U_SCREEN_PATIENT_CONFIRM_URL", "http://127.0.0.1:5051/patient/confirm"
+)
+PATIENT_RECOVERY_URL = os.environ.get(
+    "U_SCREEN_PATIENT_RECOVERY_URL", "http://127.0.0.1:5051/patient/reset-password"
+)
 PUBLIC_CLINICIAN_ENDPOINTS = ("clinician_login", "clinician_forgot_password", "clinician_reset_password")
 RECOVERY_URL = os.environ.get(
     "U_SCREEN_RECOVERY_URL", "http://127.0.0.1:5051/clinician/reset-password"
@@ -290,7 +304,11 @@ def check_csrf():
 def prevent_sensitive_caching(response):
     if not request.path.startswith("/static/"):
         response.headers["Cache-Control"] = "no-store"
-    if request.endpoint in ("clinician_forgot_password", "clinician_reset_password"):
+    if request.endpoint in (
+        "clinician_forgot_password", "clinician_reset_password",
+        "patient_forgot_password", "patient_reset_password",
+        "patient_register", "patient_confirm", "patient_login",
+    ):
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["Content-Security-Policy"] = (
             "default-src 'none'; script-src 'self'; style-src 'self'; "
@@ -299,12 +317,256 @@ def prevent_sensitive_caching(response):
     return response
 
 
-def create_staff_auth(auth_key):
+def create_auth_client(auth_key):
     return create_client(
         supabase_url,
         auth_key,
         options=ClientOptions(auto_refresh_token=False, persist_session=False, flow_type="implicit"),
     ).auth
+
+
+def is_patient_user(user):
+    return bool(
+        user and user.email_confirmed_at
+        and (user.app_metadata or {}).get("role") in (None, "patient")
+    )
+
+
+def current_patient():
+    token = request.cookies.get(PATIENT_COOKIE)
+    auth_key = os.environ.get("SUPABASE_AUTH_KEY")
+    if not token or not auth_key:
+        return None
+    try:
+        result = create_auth_client(auth_key).get_user(token)
+    except Exception:
+        return None
+    user = result.user if result else None
+    return user if is_patient_user(user) else None
+
+
+def patient_database():
+    # A request-scoped publishable client carries the patient's bearer token so RLS applies.
+    database = create_client(
+        supabase_url,
+        os.environ["SUPABASE_AUTH_KEY"],
+        options=ClientOptions(auto_refresh_token=False, persist_session=False),
+    )
+    database.postgrest.auth(request.cookies[PATIENT_COOKIE])
+    return database
+
+
+@app.before_request
+def require_patient_workflow_owner():
+    owner = session.get("patient_encounter_owner")
+    if not owner or request.endpoint not in PATIENT_WORKFLOW_ENDPOINTS:
+        return
+
+    patient = current_patient()
+    if not patient or str(patient.id) != owner:
+        if request.endpoint in ("chat", "voice_session", "save_voice_message", "generate_soap"):
+            return jsonify({"error": "Sign in as the patient who started this screening."}), 403
+        return redirect(url_for("patient_login"))
+
+
+@app.route("/patient/register", methods=["GET", "POST"])
+def patient_register():
+    if request.method == "GET":
+        return render_template("patient_auth.html", mode="register")
+
+    email = request.form.get("email", "").strip()
+    password = request.form.get("password", "")
+    if not email or len(email) > 254:
+        return render_template("patient_auth.html", mode="register", error="Enter a valid email address."), 400
+    if len(password) < 12 or len(password.encode("utf-8")) > 72 or password != request.form.get("confirm_password"):
+        return render_template("patient_auth.html", mode="register",
+                               error="Use matching passwords with at least 12 characters and no more than 72 bytes."), 400
+
+    auth_key = os.environ.get("SUPABASE_AUTH_KEY")
+    if not auth_key:
+        return render_template("patient_auth.html", mode="register",
+                               error="Registration is temporarily unavailable."), 503
+
+    try:
+        create_auth_client(auth_key).sign_up({
+            "email": email,
+            "password": password,
+            "options": {"email_redirect_to": PATIENT_CONFIRM_URL},
+        })
+    except AuthApiError as error:
+        if error.code not in ("email_exists", "user_already_exists"):
+            return render_template("patient_auth.html", mode="register",
+                                   error="Registration could not be completed. Try again or continue as a guest."), 400
+    except Exception:
+        return render_template("patient_auth.html", mode="register",
+                               error="Registration is temporarily unavailable."), 503
+
+    return redirect(url_for("patient_confirm"), code=303)
+
+
+@app.route("/patient/confirm", methods=["GET", "POST"])
+def patient_confirm():
+    if request.method == "GET":
+        return render_template("patient_auth.html", mode="confirm")
+
+    email = request.form.get("email", "").strip()
+    code = request.form.get("code", "").strip()
+    if not email or len(email) > 254 or not code.isascii() or not code.isdecimal() or not 6 <= len(code) <= 10:
+        return render_template("patient_auth.html", mode="confirm",
+                               error="Enter your email address and the code from your email."), 400
+
+    auth_key = os.environ.get("SUPABASE_AUTH_KEY")
+    if not auth_key:
+        return render_template("patient_auth.html", mode="confirm",
+                               error="Email confirmation is temporarily unavailable."), 503
+
+    try:
+        result = create_auth_client(auth_key).verify_otp({"email": email, "token": code, "type": "email"})
+    except Exception:
+        return render_template("patient_auth.html", mode="confirm",
+                               error="The code could not be verified. Check your email and try again."), 400
+    if not is_patient_user(result.user):
+        return render_template("patient_auth.html", mode="confirm",
+                               error="This account cannot be used for patient sign-in."), 403
+
+    flash("Email confirmed. Sign in to continue.", "patient_confirmation")
+    return redirect(url_for("patient_login"), code=303)
+
+
+@app.route("/patient/login", methods=["GET", "POST"])
+def patient_login():
+    if request.method == "GET":
+        return render_template("patient_auth.html", mode="login")
+
+    email = request.form.get("email", "").strip()
+    password = request.form.get("password", "")
+    if not email or len(email) > 254 or not password:
+        return render_template("patient_auth.html", mode="login", error="Enter your email and password."), 400
+
+    auth_key = os.environ.get("SUPABASE_AUTH_KEY")
+    if not auth_key:
+        return render_template("patient_auth.html", mode="login", error="Sign-in is temporarily unavailable."), 503
+    try:
+        result = create_auth_client(auth_key).sign_in_with_password({"email": email, "password": password})
+    except Exception:
+        return render_template("patient_auth.html", mode="login",
+                               error="Unable to sign in. Check your email, password, and confirmation status."), 401
+    if not result.session or not is_patient_user(result.user):
+        return render_template("patient_auth.html", mode="login",
+                               error="This account cannot be used for patient sign-in."), 403
+
+    if session.get("patient_encounter_owner") not in (None, str(result.user.id)):
+        session.clear()
+    session.pop("csrf_token", None)
+    response = redirect(url_for("patient_dashboard"), code=303)
+    response.set_cookie(
+        PATIENT_COOKIE, result.session.access_token, max_age=result.session.expires_in,
+        httponly=True, secure=app.config["SESSION_COOKIE_SECURE"], samesite="Lax", path="/",
+    )
+    return response
+
+
+@app.post("/patient/logout")
+def patient_logout():
+    token = request.cookies.get(PATIENT_COOKIE)
+    auth_key = os.environ.get("SUPABASE_AUTH_KEY")
+    if token and auth_key:
+        try:
+            # This SDK method sends the patient's token to /logout, without a secret API key.
+            create_auth_client(auth_key).admin.sign_out(token, scope="local")
+        except Exception:
+            # Clear the local session even if it has expired or Supabase is unreachable.
+            pass
+    return clear_patient_session(redirect(url_for("index"), code=303))
+
+
+def clear_patient_session(response):
+    if session.get("patient_encounter_owner"):
+        session.clear()
+    else:
+        session.pop("csrf_token", None)
+    response.delete_cookie(
+        PATIENT_COOKIE, httponly=True, secure=app.config["SESSION_COOKIE_SECURE"], samesite="Lax", path="/",
+    )
+    return response
+
+
+@app.get("/patient/dashboard")
+def patient_dashboard():
+    patient = current_patient()
+    if not patient:
+        return redirect(url_for("patient_login"))
+
+    page = request.args.get("page", default=1, type=int)
+    if page < 1 or page > 10000:
+        abort(404)
+    offset = (page - 1) * PATIENT_PAGE_SIZE
+    try:
+        result = (
+            patient_database().table("encounters")
+            .select("encounter_id, created_at, visit_status")
+            .eq("patient_user_id", str(patient.id))
+            .order("created_at", desc=True)
+            .order("encounter_id")
+            .range(offset, offset + PATIENT_PAGE_SIZE)
+            .execute()
+        )
+    except Exception:
+        return render_template("patient_dashboard.html", unavailable=True, page=page), 503
+
+    encounters = result.data or []
+    return render_template(
+        "patient_dashboard.html",
+        encounters=encounters[:PATIENT_PAGE_SIZE],
+        has_next_page=len(encounters) > PATIENT_PAGE_SIZE,
+        page=page,
+    )
+
+
+@app.route("/patient/intake", methods=["GET", "POST"])
+def patient_intake():
+    patient = current_patient()
+    if not patient:
+        return redirect(url_for("patient_login"))
+    if request.method == "GET":
+        # Starting a form never inserts an encounter.
+        return render_template("intake.html", patient_signed_in=True, intake_request_id=str(uuid4()))
+
+    first_name, last_name, age = read_intake()
+    if len(first_name) > 200 or len(last_name) > 200:
+        abort(400, "Enter a name of 200 characters or fewer in each field.")
+    try:
+        request_id = str(UUID(request.form.get("intake_request_id", "")))
+    except ValueError:
+        abort(400, "Open a fresh screening form and try again.")
+
+    try:
+        result = patient_database().rpc("start_patient_encounter", {
+            "p_request_id": request_id, "p_first_name": first_name,
+            "p_last_name": last_name, "p_age": age,
+        }).execute()
+        encounter = result.data[0]
+    except Exception:
+        return render_template(
+            "intake.html", patient_signed_in=True, intake_request_id=request_id,
+            first_name=first_name, last_name=last_name, age=age,
+            intake_error="We couldn’t save your screening. Please try again.",
+        ), 503
+
+    if encounter["visit_status"] != "in_progress":
+        return redirect(url_for("patient_dashboard"), code=303)
+
+    session["encounter_id"] = encounter["encounter_id"]
+    session["patient_encounter_owner"] = str(patient.id)
+    session.pop("screening_status", None)
+    session.pop("uti_symptoms", None)
+    if encounter["screening_status"] == "CONTINUE":
+        session["screening_status"] = "CONTINUE"
+        if encounter["symptoms_complete"]:
+            session["uti_symptoms"] = True
+            return redirect(url_for("history"), code=303)
+        return redirect(url_for("uti_assessment"), code=303)
+    return redirect(url_for("questionnaire"), code=303)
 
 
 @app.route("/clinician/login", methods=["GET", "POST"])
@@ -323,7 +585,7 @@ def clinician_login():
 
     try:
         # Password sign-in changes the client session. Give each login its own client.
-        result = create_staff_auth(auth_key).sign_in_with_password({"email": email, "password": password})
+        result = create_auth_client(auth_key).sign_in_with_password({"email": email, "password": password})
     except Exception:
         return render_template("clinician_login.html", error="Unable to sign in."), 401
 
@@ -348,55 +610,43 @@ def clinician_login():
 
 @app.route("/clinician/forgot-password", methods=["GET", "POST"])
 def clinician_forgot_password():
+    return request_password_recovery("clinician", RECOVERY_URL)
+
+
+@app.route("/patient/forgot-password", methods=["GET", "POST"])
+def patient_forgot_password():
+    return request_password_recovery("patient", PATIENT_RECOVERY_URL)
+
+
+def request_password_recovery(account, redirect_to):
     if request.method == "GET":
-        return render_template("clinician_recovery.html", mode="request")
+        return render_template("password_recovery.html", account=account, mode="request")
 
     email = request.form.get("email", "").strip()
     if not email or len(email) > 254:
-        return render_template("clinician_recovery.html", mode="request", error="Enter your email address."), 400
+        return render_template("password_recovery.html", account=account, mode="request",
+                               error="Enter your email address."), 400
 
     auth_key = os.environ.get("SUPABASE_AUTH_KEY")
     if not auth_key:
-        return render_template("clinician_recovery.html", mode="request", error="Password recovery is unavailable."), 503
+        return render_template("password_recovery.html", account=account, mode="request",
+                               error="Password recovery is unavailable."), 503
 
     try:
-        create_staff_auth(auth_key).reset_password_for_email(email, {"redirect_to": RECOVERY_URL})
+        create_auth_client(auth_key).reset_password_for_email(email, {"redirect_to": redirect_to})
     except Exception:
         # Keep the response uniform and omit provider details, which can contain sensitive data.
         pass
-    return render_template("clinician_recovery.html", mode="sent")
+    return render_template("password_recovery.html", account=account, mode="sent")
 
 
 @app.route("/clinician/reset-password", methods=["GET", "POST"])
 def clinician_reset_password():
-    if request.method == "GET":
-        return render_template("clinician_recovery.html", mode="reset")
-
-    token_hash = request.form.get("token_hash", "")
-    password = request.form.get("password", "")
-    if not token_hash or len(token_hash) > 512:
-        return render_template("clinician_recovery.html", mode="invalid"), 400
-    if not 12 <= len(password) <= 128 or password != request.form.get("confirm_password"):
-        return render_template("clinician_recovery.html", mode="invalid",
-                               error="Use matching passwords between 12 and 128 characters."), 400
-
-    auth_key = os.environ.get("SUPABASE_AUTH_KEY")
-    if not auth_key:
-        return render_template("clinician_recovery.html", mode="invalid", error="Password recovery is unavailable."), 503
-    try:
-        auth = create_staff_auth(auth_key)
-        result = auth.verify_otp({"token_hash": token_hash, "type": "recovery"})
-    except Exception:
-        return render_template("clinician_recovery.html", mode="invalid"), 400
-
-    if not result.session or not result.user or (result.user.app_metadata or {}).get("role") not in STAFF_ROLES:
-        return render_template("clinician_recovery.html", mode="invalid"), 403
-
-    try:
-        auth.update_user({"password": password})
-    except Exception:
-        return render_template("clinician_recovery.html", mode="invalid",
-                               error="The password could not be updated."), 400
+    error = update_recovered_password(
+        "clinician", lambda user: user and (user.app_metadata or {}).get("role") in STAFF_ROLES
+    )
+    if error is not None:
+        return error
 
     session.pop("csrf_token", None)
     response = redirect(url_for("clinician_login", password_updated=1), code=303)
@@ -405,6 +655,64 @@ def clinician_reset_password():
         secure=app.config["SESSION_COOKIE_SECURE"], samesite="Lax",
     )
     return response
+
+
+@app.route("/patient/reset-password", methods=["GET", "POST"])
+def patient_reset_password():
+    error = update_recovered_password("patient", is_patient_user)
+    if error is not None:
+        return error
+
+    response = clear_patient_session(redirect(url_for("patient_login"), code=303))
+    flash("Password updated. Sign in with your new password.", "patient_confirmation")
+    return response
+
+
+def update_recovered_password(account, is_allowed_user):
+    if request.method == "GET":
+        return render_template("password_recovery.html", account=account, mode="reset")
+
+    token_hash = request.form.get("token_hash", "")
+    password = request.form.get("password", "")
+    if not token_hash or len(token_hash) > 512:
+        return render_template("password_recovery.html", account=account, mode="invalid"), 400
+
+    if account == "patient":
+        if len(password) < 12 or len(password.encode("utf-8")) > 72 or password != request.form.get("confirm_password"):
+            return render_template(
+                "password_recovery.html", account=account, mode="invalid",
+                error="Use matching passwords with at least 12 characters and no more than 72 bytes.",
+            ), 400
+    elif not 12 <= len(password) <= 128 or password != request.form.get("confirm_password"):
+        return render_template("password_recovery.html", account=account, mode="invalid",
+                               error="Use matching passwords between 12 and 128 characters."), 400
+
+    auth_key = os.environ.get("SUPABASE_AUTH_KEY")
+    if not auth_key:
+        return render_template("password_recovery.html", account=account, mode="invalid",
+                               error="Password recovery is unavailable."), 503
+    try:
+        auth = create_auth_client(auth_key)
+        result = auth.verify_otp({"token_hash": token_hash, "type": "recovery"})
+    except Exception:
+        return render_template("password_recovery.html", account=account, mode="invalid"), 400
+
+    if not result.session:
+        return render_template("password_recovery.html", account=account, mode="invalid"), 403
+
+    try:
+        if not is_allowed_user(result.user):
+            return render_template("password_recovery.html", account=account, mode="invalid"), 403
+        auth.update_user({"password": password})
+    except Exception:
+        return render_template("password_recovery.html", account=account, mode="invalid",
+                               error="The password could not be updated."), 400
+    finally:
+        try:
+            # Close only the temporary Supabase recovery session, never the staff/patient cookie session.
+            auth.sign_out({"scope": "local"})
+        except Exception:
+            pass
 
 
 @app.post("/clinician/logout")
@@ -697,23 +1005,28 @@ def clinician_encounter(encounter_id):
     )
 
 @app.route('/')
-def index():  # put application's code here
-    return render_template('intake.html')
+def index():
+    return render_template('intake.html', patient_signed_in=current_patient() is not None)
 
 
-@app.route('/submit', methods=['POST'])
-def submit():
+def read_intake():
     first_name = request.form.get('first_name', '').strip()
     last_name = request.form.get('last_name', '').strip()
     age = request.form.get('age', '').strip()
 
     if not first_name or not last_name or len(age) > 2 or not age.isascii() or not age.isdecimal():
-        return "Please enter your name and a valid age.", 400
+        abort(400, "Please enter your name and a valid age.")
 
     age = int(age)
     if not 18 <= age <= 64:
-        return "This prototype supports ages 18 through 64.", 400
+        abort(400, "This prototype supports ages 18 through 64.")
 
+    return first_name, last_name, age
+
+
+@app.route('/submit', methods=['POST'])
+def submit():
+    first_name, last_name, age = read_intake()
     try:
         patient_result = supabase.table('patient_id').insert({
             'first_name': first_name,

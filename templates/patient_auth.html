@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    {% set title = {'login': 'Patient sign-in', 'register': 'Create a patient account', 'confirm': 'Confirm your email'}[mode] %}
+    <title>{{ title }} | U Screen</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body class="patient-auth-page">
+    <header class="patient-auth-header">
+        <a href="{{ url_for('index') }}">U Screen</a>
+        <a href="{{ url_for('clinician_login') }}">Staff sign-in</a>
+    </header>
+
+    <main class="patient-auth-card">
+        <h1>{{ title }}</h1>
+        {% if mode == 'confirm' %}
+        <p>If your address is eligible for registration, U Screen will send you a confirmation code. Enter that code below.</p>
+        {% endif %}
+        {% if mode == 'login' %}
+        {% for message in get_flashed_messages(category_filter=['patient_confirmation']) %}
+        <p class="patient-auth-notice" role="status">{{ message }}</p>
+        {% endfor %}
+        {% endif %}
+        {% if error %}
+        <p class="patient-auth-error" role="alert">{{ error }}</p>
+        {% endif %}
+
+        <form method="post" action="{{ url_for('patient_' ~ mode) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <label for="patient-email">Email address</label>
+            <input id="patient-email" name="email" type="email" autocomplete="username" maxlength="254" required>
+
+            {% if mode == 'confirm' %}
+            <label for="patient-code">Confirmation code</label>
+            <input id="patient-code" name="code" type="text" inputmode="numeric" autocomplete="one-time-code"
+                   pattern="[0-9]{6,10}" maxlength="10" required>
+            {% else %}
+            <label for="patient-password">Password</label>
+            <input id="patient-password" name="password" type="password"
+                   autocomplete="{{ 'new-password' if mode == 'register' else 'current-password' }}"
+                   {% if mode == 'register' %}minlength="12" maxlength="72" aria-describedby="password-help"{% endif %} required>
+            {% if mode == 'register' %}
+            <p id="password-help" class="patient-auth-help">Use at least 12 characters.</p>
+            <label for="patient-confirm-password">Confirm password</label>
+            <input id="patient-confirm-password" name="confirm_password" type="password" autocomplete="new-password"
+                   minlength="12" maxlength="72" required>
+            {% endif %}
+            {% endif %}
+
+            <button type="submit">{{ {'login': 'Sign in', 'register': 'Create account', 'confirm': 'Confirm email'}[mode] }}</button>
+        </form>
+
+        <div class="patient-auth-links">
+            {% if mode == 'login' %}
+            <a href="{{ url_for('patient_forgot_password') }}">Forgot Password?</a>
+            <a href="{{ url_for('patient_register') }}">Create an account</a>
+            <a href="{{ url_for('patient_confirm') }}">Enter a confirmation code</a>
+            {% else %}
+            <a href="{{ url_for('patient_login') }}">Back to patient sign-in</a>
+            {% endif %}
+            <a href="{{ url_for('index') }}">Continue as guest</a>
+        </div>
+    </main>
+</body>
+</html>

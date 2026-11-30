@@ -139,3 +139,210 @@ button {
 button:hover {
     background: #066773;
 }
+
+/* Patient account screens */
+.patient-auth-page {
+    min-height: 100vh;
+    background: #edf3f5;
+    line-height: 1.5;
+}
+
+.patient-auth-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+    background: #fff;
+    border-bottom: 1px solid #d3dfe5;
+    padding: 16px clamp(16px, 5vw, 64px);
+}
+
+.patient-auth-header a:first-child {
+    color: #15324f;
+    font-size: 1.25rem;
+    font-weight: 700;
+    text-decoration: none;
+}
+
+.patient-auth-card {
+    box-sizing: border-box;
+    width: min(100% - 32px, 460px);
+    margin: clamp(24px, 8vh, 72px) auto;
+    padding: clamp(20px, 5vw, 36px);
+    background: #fff;
+    border: 1px solid #d3dfe5;
+    border-radius: 16px;
+    box-shadow: 0 10px 30px rgba(21, 50, 79, .08);
+}
+
+.patient-auth-card h1 {
+    margin: 0 0 12px;
+    font-size: clamp(1.5rem, 4vw, 2rem);
+    line-height: 1.2;
+}
+
+.patient-auth-card form {
+    margin-top: 24px;
+}
+
+.patient-auth-card button {
+    background: #066773;
+}
+
+.patient-auth-card button:hover {
+    background: #05535d;
+}
+
+.patient-auth-help {
+    margin: -12px 0 16px;
+    color: #425a6e;
+    font-size: .9rem;
+}
+
+.patient-auth-error,
+.patient-auth-notice {
+    padding: 12px;
+    border-radius: 8px;
+}
+
+.patient-auth-error {
+    border: 1px solid #ecc8c8;
+    background: #fff2f2;
+    color: #802426;
+}
+
+.patient-auth-notice {
+    background: #e9f5f0;
+    color: #215640;
+}
+
+.patient-auth-links,
+.patient-intake-account {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+}
+
+.patient-auth-links {
+    margin-top: 24px;
+    padding-top: 16px;
+    border-top: 1px solid #d3dfe5;
+}
+
+.patient-auth-header a,
+.patient-auth-links a,
+.patient-intake-account a,
+.patient-account-link {
+    color: #075c68;
+    font-weight: 600;
+    text-underline-offset: 3px;
+}
+
+.patient-intake-account form {
+    margin: 0;
+}
+
+.patient-account-link,
+.patient-account-link:hover {
+    width: auto;
+    padding: 6px;
+    background: transparent;
+    text-decoration: underline;
+}
+
+.patient-auth-page :focus-visible,
+.patient-intake-account :focus-visible {
+    outline: 2px solid #075c68;
+    outline-offset: 3px;
+}
+
+/* Patient dashboard */
+.patient-dashboard-logout {
+    margin: 0;
+}
+
+.patient-dashboard {
+    display: grid;
+    gap: 24px;
+    width: min(100% - 32px, 860px);
+    margin: clamp(24px, 6vh, 64px) auto;
+}
+
+.patient-dashboard-welcome,
+.patient-dashboard-visits {
+    padding: clamp(20px, 5vw, 36px);
+    background: #fff;
+    border: 1px solid #d3dfe5;
+    border-radius: 16px;
+}
+
+.patient-dashboard-welcome {
+    background: #f8fcfc;
+    border-color: #bad6d8;
+}
+
+.patient-dashboard h1,
+.patient-dashboard h2 {
+    margin: 0 0 12px;
+    line-height: 1.2;
+}
+
+.patient-dashboard-start {
+    display: inline-block;
+    padding: 12px 20px;
+    margin-top: 8px;
+    border-radius: 8px;
+    background: #066773;
+    color: #fff;
+    font-weight: 700;
+    text-decoration: none;
+}
+
+.patient-dashboard-start:hover {
+    background: #05535d;
+    text-decoration: underline;
+}
+
+.patient-dashboard-visits table {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: left;
+}
+
+.patient-dashboard-visits th,
+.patient-dashboard-visits td {
+    padding: 12px 8px;
+    border-bottom: 1px solid #d3dfe5;
+}
+
+.patient-visit-status {
+    display: inline-block;
+    padding: 3px 9px;
+    border-radius: 6px;
+    background: #edf3f5;
+    color: #15324f;
+    font-weight: 600;
+}
+
+.patient-visit-status-submitted {
+    background: #e9f5f0;
+    color: #215640;
+}
+
+.patient-visit-status-screening_stopped {
+    background: #fff3de;
+    color: #664200;
+}
+
+.patient-dashboard-pages {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 20px;
+    margin-top: 16px;
+}
+
+.patient-dashboard-pages a {
+    color: #075c68;
+    font-weight: 600;
+}

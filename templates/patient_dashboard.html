@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Patient dashboard | U Screen</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body class="patient-auth-page">
+    <header class="patient-auth-header">
+        <a href="{{ url_for('patient_dashboard') }}">U Screen</a>
+        <form class="patient-dashboard-logout" method="post" action="{{ url_for('patient_logout') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="patient-account-link" type="submit">Sign out</button>
+        </form>
+    </header>
+
+    <main class="patient-dashboard">
+        <section class="patient-dashboard-welcome">
+            <h1>Welcome to U Screen</h1>
+            <p>Start a screening or check the status of a previous visit.</p>
+            <a class="patient-dashboard-start" href="{{ url_for('patient_intake') }}">Start New Screening</a>
+        </section>
+
+        <section class="patient-dashboard-visits" aria-labelledby="patient-visit-heading">
+            <h2 id="patient-visit-heading">Your screenings</h2>
+            {% if unavailable %}
+            <p class="patient-auth-error" role="alert">We couldn’t load your screenings. Please try again.</p>
+            {% elif encounters %}
+            {% set statuses = {
+                'in_progress': 'In progress',
+                'screening_stopped': 'Screening stopped',
+                'submitted': 'Submitted'
+            } %}
+            <table>
+                <thead>
+                    <tr><th scope="col">Date started (UTC)</th><th scope="col">Status</th></tr>
+                </thead>
+                <tbody>
+                    {% for encounter in encounters %}
+                    <tr>
+                        <td><time datetime="{{ encounter.created_at }}">{{ encounter.created_at[:10] }}</time></td>
+                        <td>
+                            <span class="patient-visit-status patient-visit-status-{{ encounter.visit_status }}">
+                                {{ statuses.get(encounter.visit_status, 'Unavailable') }}
+                            </span>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% else %}
+            <p>No screenings to show.</p>
+            {% endif %}
+
+            {% if not unavailable and (page > 1 or has_next_page) %}
+            <nav class="patient-dashboard-pages" aria-label="Screening history pages">
+                {% if page > 1 %}<a href="{{ url_for('patient_dashboard', page=page - 1) }}">Previous page</a>{% endif %}
+                {% if has_next_page %}<a href="{{ url_for('patient_dashboard', page=page + 1) }}">Next page</a>{% endif %}
+            </nav>
+            {% endif %}
+        </section>
+    </main>
+</body>
+</html>

@@ -71,6 +71,7 @@ label.answer-option:hover {
             </p>
 
             <form action="/screening" method="POST">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
                 {% set questions = [
                     ("confusion", "Are you experiencing new confusion or difficulty thinking clearly?"),

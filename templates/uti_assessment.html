@@ -34,6 +34,7 @@
         <p>Please answer the following three questions.</p>
 
         <form action="/uti-symptoms" method="POST">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
             <div class="question">
                 <p>1. Do you experience pain or burning when urinating?</p>

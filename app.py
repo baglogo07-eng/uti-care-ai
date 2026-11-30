@@ -1,21 +1,16 @@
 import os
+import secrets
 import requests
-from supabase import create_client, Client
+from supabase import create_client, Client, ClientOptions
 from openai import OpenAI
 from dotenv import load_dotenv
-from flask import Flask, render_template, request, redirect, url_for, session, jsonify
+from flask import Flask, render_template, request, redirect, url_for, session, jsonify, abort
 from services.safety import evaluate_safety
 load_dotenv()
 supabase_url = os.environ["SUPABASE_URL"]
 supabase_key = os.environ["SUPABASE_KEY"]
 
 supabase: Client = create_client(supabase_url, supabase_key)
-try:
-    result = supabase.table("encounters").select("encounter_id").limit(1).execute()
-    print("Supabase connection successful!")
-except Exception as error:
-    print("Supabase connection failed:", error)
-
 client = OpenAI()
 
 HISTORY_INSTRUCTIONS = """
@@ -230,6 +225,199 @@ Do not generate a diagnosis or treatment plan.
 
 app = Flask(__name__, template_folder="templates")
 
+app.config.update(
+    SECRET_KEY=os.environ["FLASK_SECRET_KEY"],
+    SESSION_COOKIE_NAME="u_screen_session",
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_SECURE=os.environ.get("U_SCREEN_LOCAL_HTTP") != "1",
+    MAX_CONTENT_LENGTH=64 * 1024,
+)
+
+STAFF_COOKIE = "u_screen_staff"
+STAFF_ROLES = ("clinician", "admin")
+PUBLIC_CLINICIAN_ENDPOINTS = ("clinician_login", "clinician_forgot_password", "clinician_reset_password")
+RECOVERY_URL = os.environ.get(
+    "U_SCREEN_RECOVERY_URL", "http://127.0.0.1:5051/clinician/reset-password"
+)
+
+
+@app.context_processor
+def form_security():
+    return {"csrf_token": lambda: session.setdefault("csrf_token", secrets.token_urlsafe(32))}
+
+
+@app.before_request
+def require_clinician_access():
+    if request.endpoint in PUBLIC_CLINICIAN_ENDPOINTS:
+        return
+    if request.path != "/clinician" and not request.path.startswith("/clinician/"):
+        return
+
+    token = request.cookies.get(STAFF_COOKIE)
+    if not token:
+        return redirect(url_for("clinician_login"))
+
+    try:
+        result = supabase.auth.get_user(token)
+    except Exception:
+        return redirect(url_for("clinician_login"))
+
+    user = result.user if result else None
+    if user is None:
+        return redirect(url_for("clinician_login"))
+    if (user.app_metadata or {}).get("role") not in STAFF_ROLES:
+        abort(403)
+
+
+@app.before_request
+def check_csrf():
+    if request.method != "POST":
+        return
+
+    expected = session.get("csrf_token")
+    provided = request.headers.get("X-CSRF-Token") or request.form.get("csrf_token", "")
+    if not expected or not secrets.compare_digest(expected.encode(), provided.encode()):
+        if request.endpoint == "clinician_login":
+            return render_template(
+                "clinician_login.html",
+                error="Your sign-in form could not be verified. Enable cookies for this site and try this fresh form.",
+            ), 400
+        abort(400, "This request could not be verified. Reload the page and try again.")
+
+
+@app.after_request
+def prevent_sensitive_caching(response):
+    if not request.path.startswith("/static/"):
+        response.headers["Cache-Control"] = "no-store"
+    if request.endpoint in ("clinician_forgot_password", "clinician_reset_password"):
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'none'; script-src 'self'; style-src 'self'; "
+            "form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
+        )
+    return response
+
+
+def create_staff_auth(auth_key):
+    return create_client(
+        supabase_url,
+        auth_key,
+        options=ClientOptions(auto_refresh_token=False, persist_session=False, flow_type="implicit"),
+    ).auth
+
+
+@app.route("/clinician/login", methods=["GET", "POST"])
+def clinician_login():
+    if request.method == "GET":
+        return render_template("clinician_login.html")
+
+    email = request.form.get("email", "").strip()
+    password = request.form.get("password", "")
+    if not email or not password:
+        return render_template("clinician_login.html", error="Enter your email and password."), 400
+
+    auth_key = os.environ.get("SUPABASE_AUTH_KEY")
+    if not auth_key:
+        return render_template("clinician_login.html", error="Staff sign-in is unavailable."), 503
+
+    try:
+        # Password sign-in changes the client session. Give each login its own client.
+        result = create_staff_auth(auth_key).sign_in_with_password({"email": email, "password": password})
+    except Exception:
+        return render_template("clinician_login.html", error="Unable to sign in."), 401
+
+    if not result.session or not result.user:
+        return render_template("clinician_login.html", error="Unable to sign in."), 401
+    if (result.user.app_metadata or {}).get("role") not in STAFF_ROLES:
+        return render_template("clinician_login.html", error="Staff access is required."), 403
+
+    session.pop("csrf_token", None)
+    response = redirect(url_for("clinician_dashboard"))
+    response.set_cookie(
+        STAFF_COOKIE,
+        result.session.access_token,
+        max_age=result.session.expires_in,
+        httponly=True,
+        secure=app.config["SESSION_COOKIE_SECURE"],
+        samesite="Lax",
+        path="/clinician",
+    )
+    return response
+
+
+@app.route("/clinician/forgot-password", methods=["GET", "POST"])
+def clinician_forgot_password():
+    if request.method == "GET":
+        return render_template("clinician_recovery.html", mode="request")
+
+    email = request.form.get("email", "").strip()
+    if not email or len(email) > 254:
+        return render_template("clinician_recovery.html", mode="request", error="Enter your email address."), 400
+
+    auth_key = os.environ.get("SUPABASE_AUTH_KEY")
+    if not auth_key:
+        return render_template("clinician_recovery.html", mode="request", error="Password recovery is unavailable."), 503
+
+    try:
+        create_staff_auth(auth_key).reset_password_for_email(email, {"redirect_to": RECOVERY_URL})
+    except Exception:
+        # Keep the response uniform and omit provider details, which can contain sensitive data.
+        pass
+    return render_template("clinician_recovery.html", mode="sent")
+
+
+@app.route("/clinician/reset-password", methods=["GET", "POST"])
+def clinician_reset_password():
+    if request.method == "GET":
+        return render_template("clinician_recovery.html", mode="reset")
+
+    token_hash = request.form.get("token_hash", "")
+    password = request.form.get("password", "")
+    if not token_hash or len(token_hash) > 512:
+        return render_template("clinician_recovery.html", mode="invalid"), 400
+    if not 12 <= len(password) <= 128 or password != request.form.get("confirm_password"):
+        return render_template("clinician_recovery.html", mode="invalid",
+                               error="Use matching passwords between 12 and 128 characters."), 400
+
+    auth_key = os.environ.get("SUPABASE_AUTH_KEY")
+    if not auth_key:
+        return render_template("clinician_recovery.html", mode="invalid", error="Password recovery is unavailable."), 503
+    try:
+        auth = create_staff_auth(auth_key)
+        result = auth.verify_otp({"token_hash": token_hash, "type": "recovery"})
+    except Exception:
+        return render_template("clinician_recovery.html", mode="invalid"), 400
+
+    if not result.session or not result.user or (result.user.app_metadata or {}).get("role") not in STAFF_ROLES:
+        return render_template("clinician_recovery.html", mode="invalid"), 403
+
+    try:
+        auth.update_user({"password": password})
+    except Exception:
+        return render_template("clinician_recovery.html", mode="invalid",
+                               error="The password could not be updated."), 400
+
+    session.pop("csrf_token", None)
+    response = redirect(url_for("clinician_login", password_updated=1), code=303)
+    response.delete_cookie(
+        STAFF_COOKIE, path="/clinician", httponly=True,
+        secure=app.config["SESSION_COOKIE_SECURE"], samesite="Lax",
+    )
+    return response
+
+
+@app.post("/clinician/logout")
+def clinician_logout():
+    session.pop("csrf_token", None)
+    response = redirect(url_for("clinician_login"))
+    response.delete_cookie(
+        STAFF_COOKIE, path="/clinician", httponly=True,
+        secure=app.config["SESSION_COOKIE_SECURE"], samesite="Lax",
+    )
+    return response
+
+
 def save_soap_note(encounter_id, soap_note):
     result = supabase.table('soap_notes').insert({
         'encounter_id': encounter_id,
@@ -353,7 +541,7 @@ and management."
 
 @app.route("/generate-soap", methods=["POST"])
 def generate_soap():
-    if session.get("safety_result", {}).get("status") != "CONTINUE":
+    if session.get("screening_status") != "CONTINUE":
         return jsonify({"error": "Screening not cleared."}), 403
 
     if "uti_symptoms" not in session:
@@ -402,8 +590,6 @@ def generate_soap():
 
 @app.route('/clinician')
 def clinician_dashboard():
-    # Development preview only.
-    # Add clinician authentication before deploying.
     encounters_result = (
         supabase.table("encounters")
         .select("*")
@@ -435,7 +621,6 @@ def clinician_dashboard():
 
 @app.route('/clinician/patients')
 def clinician_patients():
-    # Development preview only.
     encounters_result = (
         supabase.table("encounters")
         .select("*")
@@ -453,7 +638,6 @@ def clinician_patients():
 
 @app.route('/clinician/encounter/<encounter_id>')
 def clinician_encounter(encounter_id):
-    # Development preview only.
     # Retrieve data for the selected encounter.
     encounter_result = (
         supabase.table("encounters")
@@ -512,7 +696,6 @@ def clinician_encounter(encounter_id):
         transcript=transcript_result.data or []
     )
 
-app.secret_key = 'development-only-change-this-before-deployment'
 @app.route('/')
 def index():  # put application's code here
     return render_template('intake.html')
@@ -524,7 +707,7 @@ def submit():
     last_name = request.form.get('last_name', '').strip()
     age = request.form.get('age', '').strip()
 
-    if not first_name or not last_name or not age.isdigit():
+    if not first_name or not last_name or len(age) > 2 or not age.isascii() or not age.isdecimal():
         return "Please enter your name and a valid age.", 400
 
     age = int(age)
@@ -548,20 +731,13 @@ def submit():
         }).execute()
 
         encounter_id = encounter_result.data[0]['encounter_id']
-        session['encounter_id'] = encounter_id
 
     except Exception:
         app.logger.exception("Failed to save intake")
         return "Unable to save intake. Please try again.", 503
 
     session.clear()
-    session['patient_id'] = patient_id
     session['encounter_id'] = encounter_id
-    session['intake'] = {
-        'first_name': first_name,
-        'last_name': last_name,
-        'age': age
-    }
 
     return redirect(url_for('questionnaire'))
 
@@ -613,9 +789,8 @@ def screening():
         app.logger.exception("Failed to save safety screening")
         return "Unable to save safety screening. Please try again.", 503
 
-    # Save the answers and result
-    session['screening'] = answers
-    session['safety_result'] = safety_result
+    session['screening_status'] = safety_result['status']
+    session.pop('uti_symptoms', None)
 
     # Route flagged patients
     if safety_result['status'] in ('EMERGENCY', 'URGENT'):
@@ -629,10 +804,15 @@ def screening():
 
 @app.route('/uti-assessment')
 def uti_assessment():
+    if session.get('screening_status') != 'CONTINUE':
+        return redirect(url_for('questionnaire'))
     return render_template('uti_assessment.html')
 
 @app.route('/uti-symptoms', methods=['POST'])
 def uti_symptoms():
+    if session.get('screening_status') != 'CONTINUE':
+        abort(403)
+
     symptoms = {
         'dysuria': request.form.get('dysuria'),
         'nocturia': request.form.get('nocturia'),
@@ -641,8 +821,6 @@ def uti_symptoms():
 
     if any(answer not in ('Yes', 'No') for answer in symptoms.values()):
         return "Please answer all three questions.", 400
-
-    session['uti_symptoms'] = symptoms
 
     #uti database log
     encounter_id = session.get('encounter_id')
@@ -664,11 +842,12 @@ def uti_symptoms():
         app.logger.exception("Failed to save UTI symptoms")
         return "Unable to save UTI symptoms. Please try again.", 503
 
+    session['uti_symptoms'] = True
     return redirect(url_for('history'))
 
 @app.route('/history')
 def history():
-        if session.get('safety_result', {}).get('status') != 'CONTINUE':
+        if session.get('screening_status') != 'CONTINUE':
             return redirect(url_for('questionnaire'))
 
         if 'uti_symptoms' not in session:
@@ -677,13 +856,15 @@ def history():
         return render_template('history.html')
 @app.route('/chat', methods=['POST'])
 def chat():
-    if session.get('safety_result', {}).get('status') != 'CONTINUE':
+    if session.get('screening_status') != 'CONTINUE':
         return jsonify({'error': 'Safety screening required.'}), 403
 
     if 'uti_symptoms' not in session:
         return jsonify({'error': 'Symptom assessment required.'}), 403
 
-    message = request.get_json(silent=True) or {}
+    message = request.get_json(silent=True)
+    if not isinstance(message, dict):
+        return jsonify({'error': 'Invalid message.'}), 400
     patient_message = message.get('message', '')
 
     if not isinstance(patient_message, str) or not patient_message.strip():
@@ -692,9 +873,20 @@ def chat():
     if len(patient_message) > 2000:
         return jsonify({'error': 'Message is too long.'}), 400
 
-    conversation = session.get('conversation', [])
+    encounter_id = session.get('encounter_id')
+    if not encounter_id:
+        return jsonify({'error': 'No active patient encounter.'}), 400
 
     try:
+        recent = (
+            supabase.table('interview_messages')
+            .select('role, content')
+            .eq('encounter_id', encounter_id)
+            .order('created_at', desc=True)
+            .limit(12)
+            .execute()
+        )
+        conversation = list(reversed(recent.data or []))
         response = client.responses.create(
             model='gpt-4.1-mini',
             instructions=HISTORY_INSTRUCTIONS,
@@ -711,11 +903,6 @@ def chat():
 
     if interview_complete:
         answer = answer.replace('[INTERVIEW_COMPLETE]', '').strip()
-
-    encounter_id = session.get('encounter_id')
-
-    if not encounter_id:
-        return jsonify({'error': 'No active patient encounter.'}), 400
 
     try:
         supabase.table('interview_messages').insert([
@@ -737,13 +924,6 @@ def chat():
             'error': 'Unable to save the interview. Please try again.'
         }), 503
 
-    conversation.extend([
-        {'role': 'user', 'content': patient_message},
-        {'role': 'assistant', 'content': answer}
-    ])
-
-    session['conversation'] = conversation[-12:]
-
     return jsonify({
         'reply': answer,
         'interview_complete': interview_complete
@@ -753,7 +933,10 @@ def chat():
 
 @app.route('/voice-session', methods=['POST'])
 def voice_session():
-    if session.get('safety_result', {}).get('status') != 'CONTINUE':
+    if not session.get('encounter_id'):
+        return jsonify({'error': 'No active encounter.'}), 400
+
+    if session.get('screening_status') != 'CONTINUE':
         return jsonify({'error': 'Safety screening required.'}), 403
 
     if 'uti_symptoms' not in session:
@@ -796,7 +979,7 @@ def voice_session():
         }), 503
 @app.route('/save-voice-message', methods=['POST'])
 def save_voice_message():
-    if session.get('safety_result', {}).get('status') != 'CONTINUE':
+    if session.get('screening_status') != 'CONTINUE':
         return jsonify({'error': 'Safety screening required.'}), 403
 
     if 'uti_symptoms' not in session:
@@ -807,7 +990,9 @@ def save_voice_message():
     if not encounter_id:
         return jsonify({'error': 'No active encounter.'}), 400
 
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({'error': 'Invalid message.'}), 400
 
     message_id = data.get('message_id')
     role = data.get('role')
@@ -837,5 +1022,5 @@ def save_voice_message():
         app.logger.exception('Failed to save voice transcript')
         return jsonify({'error': 'Unable to save transcript.'}), 503
 
-    if __name__ == "__main__":
-        app.run(debug=True, port=5000)
+if __name__ == "__main__":
+    app.run(host="127.0.0.1", port=5051)

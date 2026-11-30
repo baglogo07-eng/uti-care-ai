@@ -56,6 +56,10 @@
 </head>
 <body>
 <main class="dashboard">
+    <form action="{{ url_for('clinician_logout') }}" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit">Sign out</button>
+    </form>
     <h1>U Screen</h1>
     <p class="muted">Clinician Dashboard — Development Preview</p>
 

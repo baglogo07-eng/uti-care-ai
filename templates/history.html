@@ -40,6 +40,7 @@
 
     <script>
 
+const csrfToken = {{ csrf_token() | tojson }};
 const startButton = document.getElementById("start-button");
 const stopButton = document.getElementById("stop-button");
 const voiceStatus = document.getElementById("voice-status");
@@ -60,7 +61,8 @@ startButton.addEventListener("click", async () => {
     try {
         // Request a short-lived credential from Flask.
         const tokenResponse = await fetch("/voice-session", {
-            method: "POST"
+            method: "POST",
+            headers: {"X-CSRF-Token": csrfToken}
         });
 
         if (!tokenResponse.ok) {
@@ -144,7 +146,8 @@ dataChannel.addEventListener("message", async (event) => {
         const response = await fetch("/save-voice-message", {
             method: "POST",
             headers: {
-                "Content-Type": "application/json"
+                "Content-Type": "application/json",
+                "X-CSRF-Token": csrfToken
             },
             body: JSON.stringify({
                 message_id: messageId,
@@ -234,10 +237,17 @@ stopButton.addEventListener("click", async () => {
         // Wait for transcript messages already being saved.
         await Promise.all([...pendingTranscriptSaves]);
 
+        if (transcriptSaveFailed) {
+            voiceStatus.textContent = "Some interview information could not be saved. No note was prepared.";
+            startButton.disabled = false;
+            return;
+        }
+
         voiceStatus.textContent = "Preparing SOAP note...";
 
         const response = await fetch("/generate-soap", {
-            method: "POST"
+            method: "POST",
+            headers: {"X-CSRF-Token": csrfToken}
         });
 
         if (!response.ok) {

@@ -31,11 +31,15 @@
             {% set statuses = {
                 'in_progress': 'In progress',
                 'screening_stopped': 'Screening stopped',
-                'submitted': 'Submitted'
+                'submitted': 'Submitted',
+                'awaiting_patient': 'Awaiting patient',
+                'completed': 'Completed'
             } %}
             <table>
                 <thead>
-                    <tr><th scope="col">Date started (UTC)</th><th scope="col">Status</th></tr>
+                    <tr><th scope="col">Date started (UTC)</th><th scope="col">Status</th>
+                        <th scope="col">Visit details</th>
+                    </tr>
                 </thead>
                 <tbody>
                     {% for encounter in encounters %}
@@ -45,6 +49,23 @@
                             <span class="patient-visit-status patient-visit-status-{{ encounter.visit_status }}">
                                 {{ statuses.get(encounter.visit_status, 'Unavailable') }}
                             </span>
+                        </td>
+                        <td class="visit-actions">
+                            {% if encounter.visit_status in ('completed', 'screening_stopped') %}
+                            <a href="{{ url_for('patient_visit_summary', encounter_id=encounter.encounter_id) }}">
+                                {{ 'Approved summary' if encounter.visit_status == 'completed' else 'Check for an approved summary' }}
+                            </a>
+                            {% endif %}
+                            {% if unread is defined and unread is not none and encounter.visit_status in
+                                ('submitted', 'awaiting_patient', 'screening_stopped', 'completed') %}
+                            <a href="{{ url_for('patient_messages', encounter_id=encounter.encounter_id) }}">
+                                {% if unread.get(encounter.encounter_id) %}
+                                {{ unread[encounter.encounter_id] }} unread
+                                {% else %}
+                                View messages
+                                {% endif %}
+                            </a>
+                            {% endif %}
                         </td>
                     </tr>
                     {% endfor %}

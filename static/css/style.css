@@ -400,3 +400,209 @@ button:hover {
     color: #075c68;
     text-decoration: underline;
 }
+
+/* Visit messaging */
+.visit-action {
+    display: inline-block;
+    padding: 12px 20px;
+    border-radius: 8px;
+    background: #066773;
+    color: #fff;
+    font-weight: 700;
+    text-decoration: none;
+}
+
+.visit-action:hover {
+    background: #05535d;
+    color: #fff;
+    text-decoration: underline;
+}
+
+.visit-assignment {
+    margin-top: 16px;
+}
+
+.visit-assignment button + button {
+    margin-top: 8px;
+}
+
+.visit-message-list {
+    list-style: none;
+    margin: 16px 0;
+    padding: 0;
+}
+
+.visit-message-list li {
+    padding: 12px 14px;
+    margin: 0 0 10px;
+    background: #f6f8fb;
+    border: 1px solid #d3dfe5;
+    border-radius: 8px;
+}
+
+.visit-message-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 12px;
+    margin: 0 0 6px;
+    font-size: .875rem;
+}
+
+.visit-message-body {
+    margin: 0;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+}
+
+#visit-message {
+    box-sizing: border-box;
+    width: 100%;
+    padding: 12px;
+    margin-bottom: 12px;
+    border: 1px solid #8799a7;
+    border-radius: 8px;
+    font: inherit;
+    resize: vertical;
+}
+
+.visit-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 16px;
+    align-items: center;
+}
+
+.patient-dashboard-visits textarea,
+.patient-dashboard-visits select {
+    box-sizing: border-box;
+    width: 100%;
+    margin: 0 0 16px;
+    padding: 10px;
+    border: 1px solid #8799a7;
+    border-radius: 8px;
+    font: inherit;
+}
+
+.patient-dashboard-visits fieldset {
+    margin: 0 0 16px;
+    padding: 12px 16px;
+    border: 1px solid #d3dfe5;
+    border-radius: 8px;
+}
+
+.visit-check input {
+    width: auto;
+    margin: 0 8px 0 0;
+}
+
+/* Clinician workspace navigation */
+.clinician-header {
+    background: #fff;
+    border-bottom: 1px solid #d3dfe5;
+}
+
+.clinician-nav {
+    box-sizing: border-box;
+    max-width: 1140px;
+    margin: auto;
+    padding: 12px 20px;
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px 20px;
+}
+
+.clinician-nav a,
+.clinician-account-menu summary {
+    display: block;
+    padding: 7px 9px;
+    border-radius: 6px;
+    color: #15324f;
+    font-weight: 600;
+    text-decoration: none;
+}
+
+.clinician-nav a:hover,
+.clinician-account-menu summary:hover {
+    background: #edf3f5;
+    text-decoration: underline;
+}
+
+.clinician-nav a[aria-current] {
+    background: #dceeed;
+    color: #05535d;
+}
+
+.clinician-nav a.clinician-brand {
+    padding-inline: 0;
+    font-size: 1.15rem;
+    font-weight: 700;
+}
+
+.clinician-nav ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px;
+    padding: 0;
+    margin: 0;
+    list-style: none;
+}
+
+.clinician-account-menu {
+    position: relative;
+    margin-left: auto;
+}
+
+.clinician-account-menu summary {
+    cursor: pointer;
+    list-style: revert;
+}
+
+.clinician-account-menu form {
+    position: absolute;
+    right: 0;
+    z-index: 2;
+    min-width: 120px;
+    margin: 4px 0 0;
+    padding: 8px;
+    border: 1px solid #d3dfe5;
+    border-radius: 8px;
+    background: #fff;
+}
+
+.clinician-account-menu button {
+    padding: 8px 12px;
+}
+
+.clinician-nav :focus-visible {
+    outline: 2px solid #075c68;
+    outline-offset: 3px;
+}
+
+.clinician-visit-list {
+    padding: 0;
+    margin: 0;
+    list-style: none;
+}
+
+.clinician-visit-list li {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    padding: 14px 0;
+    border-bottom: 1px solid #d3dfe5;
+}
+
+.clinician-visit-list li > div {
+    display: grid;
+    gap: 4px;
+}
+
+@media (max-width: 580px) {
+    .clinician-nav ul {
+        order: 1;
+        width: 100%;
+    }
+}

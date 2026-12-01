@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Approved visit summary | U Screen</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body class="patient-auth-page">
+    <main class="patient-dashboard">
+        <section class="patient-dashboard-welcome">
+            <a href="{{ url_for('patient_dashboard') }}">Back to patient dashboard</a>
+            <h1>Approved visit summary</h1>
+            <p>{{ 'Escalation documented' if visit.decision == 'escalation' else 'Visit completed' }}</p>
+            <p>Approved at <time datetime="{{ visit.approved_at }}">{{ visit.approved_at }}</time></p>
+        </section>
+        <section class="patient-dashboard-visits">
+            <h2>Summary from your clinician</h2>
+            <p class="visit-message-body">{{ visit.summary }}</p>
+            {% if visit.prescription %}
+            <h2>Simulated prescription</h2>
+            <p><strong>Simulation only · Non-dispensable</strong></p>
+            <p class="visit-message-body">{{ visit.prescription.item }}</p>
+            <p class="visit-message-body">{{ visit.prescription.directions }}</p>
+            {% elif visit.decision == 'no_prescription' %}
+            <p>No prescription recorded.</p>
+            {% endif %}
+        </section>
+    </main>
+</body>
+</html>

@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Visit messages | U Screen</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body class="patient-auth-page">
+    {% if side == 'clinician' %}{% include 'clinician_nav.html' %}{% endif %}
+    <main class="patient-dashboard">
+        <section class="patient-dashboard-welcome">
+            {% if side == 'clinician' %}
+            <a href="{{ url_for('clinician_encounter', encounter_id=encounter_id) }}">Back to encounter</a>
+            {% else %}
+            <a href="{{ url_for('patient_dashboard') }}">Back to patient dashboard</a>
+            {% endif %}
+            <h1>Visit messages</h1>
+            {% set statuses = {'submitted': 'Submitted', 'awaiting_patient': 'Awaiting patient',
+                'screening_stopped': 'Screening stopped', 'completed': 'Completed'} %}
+            <p>Visit status: <strong>{{ statuses.get(visit_status, 'Unavailable') }}</strong></p>
+        </section>
+        <section class="patient-dashboard-visits" aria-labelledby="messages-heading">
+            <h2 id="messages-heading">Conversation</h2>
+            {% if older %}<p><a href="{{ older }}">Older messages</a></p>{% endif %}
+            {% if before %}<p><a href="{{ thread_url }}">Most recent messages</a></p>{% endif %}
+            <ol class="visit-message-list">
+                {% for message in messages %}
+                <li>
+                    <p class="visit-message-meta">
+                        <strong>{{ 'Clinician' if message.sender_role == 'clinician' else 'Patient' }}</strong>
+                        <time datetime="{{ message.created_at }}">{{ message.created_at[:16] | replace('T', ' ') }} UTC</time>
+                        {% if message.sender_role == side %}
+                        <span>{{ 'Read' if message.recipient_read_at else 'Unread' }}</span>
+                        {% elif not message.recipient_read_at %}
+                        <span>New</span>
+                        {% endif %}
+                    </p>
+                    <p class="visit-message-body">{{ message.body }}</p>
+                </li>
+                {% else %}
+                <li>No messages yet.</li>
+                {% endfor %}
+            </ol>
+            {% if unread_ids %}
+            <form method="post" action="{{ thread_url }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                {% for id in unread_ids %}<input type="hidden" name="message_id" value="{{ id }}">{% endfor %}
+                <button class="patient-account-link" type="submit" name="action" value="read">Mark these messages as read</button>
+            </form>
+            {% endif %}
+            {% if can_send %}
+            <form method="post" action="{{ thread_url }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="client_message_id" value="{{ client_message_id }}">
+                <label for="visit-message">Write a message</label>
+                <textarea id="visit-message" name="body" rows="4" maxlength="4000" required></textarea>
+                <button type="submit" name="action" value="send">Send message</button>
+            </form>
+            {% elif closed %}
+            <p>This conversation is closed. You can still read its messages.</p>
+            {% else %}
+            <p>You can reply once a clinician is assigned to this visit.</p>
+            {% endif %}
+        </section>
+    </main>
+</body>
+</html>

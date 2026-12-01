@@ -1,0 +1,25 @@
+<header class="clinician-header">
+    <nav class="clinician-nav" aria-label="Clinician portal">
+        <a class="clinician-brand" href="{{ url_for('clinician_dashboard') }}">U Screen</a>
+        <ul>
+            {% for endpoint, text, active_endpoints in (
+                ('clinician_dashboard', 'Dashboard', ('clinician_dashboard',)),
+                ('clinician_patients', 'Patients', ('clinician_patients', 'clinician_encounter', 'clinician_review')),
+                ('clinician_inbox', 'Messages', ('clinician_inbox', 'clinician_messages')),
+                ('clinician_completed_visits', 'Completed Visits', ('clinician_completed_visits',))
+            ) %}
+            {% set active = (clinician_nav_section == endpoint) if clinician_nav_section is defined
+                else request.endpoint in active_endpoints %}
+            <li><a href="{{ url_for(endpoint) }}"
+                   {% if active %}aria-current="{{ 'page' if request.endpoint == endpoint else 'location' }}"{% endif %}>{{ text }}</a></li>
+            {% endfor %}
+        </ul>
+        <details class="clinician-account-menu">
+            <summary>Account</summary>
+            <form method="post" action="{{ url_for('clinician_logout') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <button type="submit">Log Out</button>
+            </form>
+        </details>
+    </nav>
+</header>

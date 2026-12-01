@@ -5,9 +5,11 @@ from uuid import UUID, uuid4
 import requests
 from supabase import create_client, Client, ClientOptions
 from supabase_auth.errors import AuthApiError
+from postgrest.exceptions import APIError
 from openai import OpenAI
 from dotenv import load_dotenv
 from flask import Flask, render_template, request, redirect, url_for, session, jsonify, abort, flash, g
+from werkzeug.exceptions import Forbidden, ServiceUnavailable
 from services.safety import evaluate_safety
 load_dotenv()
 supabase_url = os.environ["SUPABASE_URL"]
@@ -239,6 +241,11 @@ app.config.update(
 
 STAFF_COOKIE = "u_screen_staff"
 STAFF_ROLES = ("clinician", "admin")
+REVIEW_NOTE_FIELDS = (
+    ("chief_complaint", "Chief complaint"), ("hpi", "History of present illness"),
+    ("relevant_history", "Relevant history"), ("objective", "Objective"),
+    ("assessment", "Assessment"), ("plan", "Plan"),
+)
 PATIENT_COOKIE = "u_screen_patient"
 PATIENT_WORKFLOW_ENDPOINTS = (
     "questionnaire", "screening", "uti_assessment", "uti_symptoms", "history", "chat",
@@ -250,6 +257,7 @@ SAFETY_FIELDS = ("confusion", "collapse", "breathing_difficulty", "fever", "flan
                  "vomiting", "retention", "pelvic_pain")
 SYMPTOM_FIELDS = ("dysuria", "nocturia", "cloudy_urine")
 PATIENT_PAGE_SIZE = 20
+CLINICIAN_PAGE_SIZE = 20
 PATIENT_CONFIRM_URL = os.environ.get(
     "U_SCREEN_PATIENT_CONFIRM_URL", "http://127.0.0.1:5051/patient/confirm"
 )
@@ -288,6 +296,7 @@ def require_clinician_access():
         return redirect(url_for("clinician_login"))
     if (user.app_metadata or {}).get("role") not in STAFF_ROLES:
         abort(403)
+    g.staff_user = user
 
 
 @app.before_request
@@ -352,13 +361,17 @@ def current_patient():
 
 
 def patient_database():
-    # A request-scoped publishable client carries the patient's bearer token so RLS applies.
+    return user_database(request.cookies[PATIENT_COOKIE])
+
+
+def user_database(access_token):
+    # Use the verified caller's token, without the shared elevated database key.
     database = create_client(
         supabase_url,
         os.environ["SUPABASE_AUTH_KEY"],
         options=ClientOptions(auto_refresh_token=False, persist_session=False),
     )
-    database.postgrest.auth(request.cookies[PATIENT_COOKIE])
+    database.postgrest.auth(access_token)
     return database
 
 
@@ -537,8 +550,9 @@ def patient_dashboard():
         abort(404)
     offset = (page - 1) * PATIENT_PAGE_SIZE
     try:
+        database = patient_database()
         result = (
-            patient_database().table("encounters")
+            database.table("encounters")
             .select("encounter_id, created_at, visit_status")
             .eq("patient_user_id", str(patient.id))
             .order("created_at", desc=True)
@@ -550,11 +564,20 @@ def patient_dashboard():
         return render_template("patient_dashboard.html", unavailable=True, page=page), 503
 
     encounters = result.data or []
+    unread = None
+    if encounters:
+        try:
+            notifications = database.rpc("patient_unread_visits").execute().data
+            unread = {item["encounter_id"]: item["unread_count"] for item in notifications or []}
+        except Exception:
+            # The visit list remains available while the messaging migration is pending.
+            pass
     return render_template(
         "patient_dashboard.html",
         encounters=encounters[:PATIENT_PAGE_SIZE],
         has_next_page=len(encounters) > PATIENT_PAGE_SIZE,
         page=page,
+        unread=unread,
     )
 
 
@@ -840,8 +863,10 @@ For objective, clearly indicate that no physical examination,
 vital signs, or laboratory findings were provided unless
 documented in the supplied information.
 
-For assessment, write:
-"Pending clinician evaluation; no AI diagnosis established."
+For assessment, briefly summarize the explicitly reported findings and
+important limitations for clinician review. Label them as patient-reported
+where applicable. Do not give a diagnosis, risk score, or treatment recommendation.
+End with "Pending clinician evaluation; no AI diagnosis established."
 
 For plan, write:
 "Pending clinician review and determination of evaluation
@@ -928,9 +953,11 @@ def clinician_dashboard():
     encounters = encounters_result.data or []
     notes = notes_result.data or []
 
+    open_ids = {encounter["encounter_id"] for encounter in encounters
+                if encounter.get("visit_status") in ("submitted", "awaiting_patient")}
     pending_count = sum(
         1 for note in notes
-        if note.get("review_status") == "pending"
+        if note.get("review_status") == "pending" and note.get("encounter_id") in open_ids
     )
 
     return render_template(
@@ -1021,6 +1048,178 @@ def clinician_encounter(encounter_id):
         note=(notes_result.data or [None])[0],
         transcript=transcript_result.data or []
     )
+
+
+def visit_rpc(database, name, **params):
+    try:
+        return database.rpc(name, params).execute().data
+    except APIError as error:
+        if error.code == "42501":
+            abort(403, "This visit action is unavailable for your account.")
+        if error.code == "22023":
+            abort(400, "The visit request could not be verified.")
+        abort(503, "The visit workspace is temporarily unavailable. Check that the database migration has been applied.")
+    except Exception:
+        abort(503, "The visit workspace is temporarily unavailable.")
+
+
+@app.get("/clinician/messages")
+def clinician_inbox():
+    return clinician_visit_list("clinician_message_inbox", is_inbox=True)
+
+
+@app.get("/clinician/completed")
+def clinician_completed_visits():
+    return clinician_visit_list("clinician_completed_visits", is_inbox=False)
+
+
+def clinician_visit_list(function, *, is_inbox):
+    page = request.args.get("page", default=1, type=int)
+    if page < 1 or page > 10000:
+        abort(404)
+    try:
+        visits = visit_rpc(
+            user_database(request.cookies[STAFF_COOKIE]), function,
+            p_offset=(page - 1) * CLINICIAN_PAGE_SIZE, p_limit=CLINICIAN_PAGE_SIZE + 1,
+        ) or []
+    except ServiceUnavailable:
+        return render_template("clinician_visit_list.html", is_inbox=is_inbox, unavailable=True), 503
+    return render_template(
+        "clinician_visit_list.html", is_inbox=is_inbox, visits=visits[:CLINICIAN_PAGE_SIZE],
+        page=page, has_next=len(visits) > CLINICIAN_PAGE_SIZE,
+    )
+
+
+@app.route("/clinician/encounter/<uuid:encounter_id>/messages", methods=["GET", "POST"])
+def clinician_messages(encounter_id):
+    return visit_messages(user_database(request.cookies[STAFF_COOKIE]), encounter_id, "clinician")
+
+
+@app.route("/patient/encounter/<uuid:encounter_id>/messages", methods=["GET", "POST"])
+def patient_messages(encounter_id):
+    if not current_patient():
+        return redirect(url_for("patient_login"))
+    return visit_messages(patient_database(), encounter_id, "patient")
+
+
+def visit_messages(database, encounter_id, side):
+    params = {"p_encounter_id": str(encounter_id), "p_side": side}
+    thread_url = url_for(f"{side}_messages", encounter_id=encounter_id)
+    if request.method == "POST":
+        action = request.form.get("action")
+        if action == "send":
+            body = request.form.get("body", "").strip()
+            if not 1 <= len(body) <= 4000:
+                abort(400, "Enter a message of 1 to 4000 characters.")
+            message_id = visit_uuid(request.form.get("client_message_id"))
+            visit_rpc(database, "send_visit_message", **params, p_client_message_id=message_id, p_body=body)
+        elif action == "read":
+            selected = request.form.getlist("message_id")
+            if not 1 <= len(selected) <= 50:
+                abort(400, "Select a valid set of messages.")
+            visit_rpc(database, "mark_visit_messages_read", **params, p_message_ids=[visit_uuid(value) for value in selected])
+        else:
+            abort(400, "Choose a message action.")
+        return redirect(thread_url, code=303)
+
+    before = request.args.get("before")
+    thread = visit_rpc(database, "visit_message_thread", **params, p_before=visit_uuid(before) if before else None)
+    newest = thread["messages"][:50]
+    older = (
+        url_for(f"{side}_messages", encounter_id=encounter_id, before=newest[-1]["message_id"])
+        if len(thread["messages"]) > 50 else None
+    )
+    return render_template(
+        "visit_messages.html", side=side, thread_url=thread_url, encounter_id=encounter_id,
+        visit_status=thread["visit_status"], can_send=thread["can_send"] and thread["visit_status"] != "completed",
+        closed=thread.get("closed") or thread["visit_status"] == "completed", before=before, older=older,
+        messages=reversed(newest), client_message_id=str(uuid4()),
+        unread_ids=[message["message_id"] for message in newest
+                    if message["sender_role"] != side and not message["recipient_read_at"]],
+    )
+
+
+def visit_uuid(value):
+    try:
+        return str(UUID(value or ""))
+    except ValueError:
+        abort(400, "Enter a valid identifier.")
+
+
+@app.post("/clinician/encounter/<uuid:encounter_id>/assignment")
+def clinician_assignment(encounter_id):
+    if g.staff_user.app_metadata.get("role") != "admin":
+        abort(403)
+    target = str(g.staff_user.id) if request.form.get("assign_to_me") == "1" else visit_uuid(request.form.get("clinician_uid"))
+    visit_rpc(user_database(request.cookies[STAFF_COOKIE]), "assign_encounter_clinician",
+              p_encounter_id=str(encounter_id), p_clinician_user_id=target)
+    flash("Clinician assigned to this visit.", "clinician_assignment")
+    endpoint = "clinician_review" if request.form.get("return_to") == "review" else "clinician_encounter"
+    return redirect(url_for(endpoint, encounter_id=encounter_id), code=303)
+
+
+@app.route("/clinician/encounter/<uuid:encounter_id>/review", methods=["GET", "POST"])
+def clinician_review(encounter_id):
+    database = user_database(request.cookies[STAFF_COOKIE])
+    params = {"p_encounter_id": str(encounter_id)}
+    if request.method == "POST":
+        action = request.form.get("action")
+        if action == "mark_fictional":
+            if g.staff_user.app_metadata.get("role") != "admin" or request.form.get("fictional") != "1":
+                abort(403)
+            visit_rpc(database, "mark_fictional_visit", **params, p_confirmed=True)
+        elif action == "save_review":
+            decision = request.form.get("decision")
+            summary = request.form.get("patient_summary", "").strip()
+            note = {name: request.form.get(name, "").strip() for name, _ in REVIEW_NOTE_FIELDS}
+            if decision not in ("no_prescription", "simulated_prescription", "escalation"):
+                abort(400, "Select a visit decision.")
+            if not 1 <= len(summary) <= 4000 or any(len(value) > 8000 for value in note.values()):
+                abort(400, "Enter a patient summary and keep each note field within its limit.")
+            prescription = None
+            if decision == "simulated_prescription":
+                prescription = {field: request.form.get(field, "").strip() for field in ("item", "directions")}
+                if any(not 1 <= len(value) <= 1000 for value in prescription.values()):
+                    abort(400, "Complete both simulated prescription fields.")
+            visit_rpc(database, "save_clinician_visit_review", **params, p_decision=decision,
+                      p_edited_note=note, p_patient_summary=summary, p_prescription=prescription)
+        elif action == "approve":
+            if request.form.get("approved") != "1":
+                abort(400, "Explicit approval is required.")
+            revision = visit_uuid(request.form.get("revision_id"))
+            visit_rpc(database, "approve_clinician_visit_review", **params,
+                      p_revision_id=revision, p_approved=True)
+        else:
+            abort(400, "Choose a review action.")
+        return redirect(url_for("clinician_review", encounter_id=encounter_id), code=303)
+
+    try:
+        details = visit_rpc(database, "clinician_visit_review", **params)
+    except Forbidden:
+        return render_template("visit_review_access.html", encounter_id=encounter_id,
+                               is_admin=g.staff_user.app_metadata.get("role") == "admin"), 403
+    ai_note = details["ai_note"] or {}
+    prefill = {name: (ai_note.get(name) or "")[:8000] for name, _ in REVIEW_NOTE_FIELDS}
+    # Older drafts used a fixed assessment placeholder. Surface their documented
+    # interview evidence without rewriting the original note or inferring a diagnosis.
+    if prefill["assessment"].strip() == "Pending clinician evaluation; no AI diagnosis established." and prefill["hpi"]:
+        assessment = prefill["assessment"]
+        prefill["assessment"] = (f"{assessment}\n\nAI-drafted interview evidence for review:\n{prefill['hpi']}")[:8000]
+    review = details["review"] or {}
+    section = "clinician_completed_visits" if review.get("approved_at") and review["decision"] != "escalation" else "clinician_patients"
+    return render_template("clinician_review.html", encounter_id=encounter_id, details=details,
+                           note_fields=REVIEW_NOTE_FIELDS, ai_prefill=prefill, clinician_nav_section=section)
+
+
+@app.get("/patient/encounter/<uuid:encounter_id>/summary")
+def patient_visit_summary(encounter_id):
+    if not current_patient():
+        return redirect(url_for("patient_login"))
+    summary = visit_rpc(patient_database(), "patient_approved_visit", p_encounter_id=str(encounter_id))
+    if not summary:
+        abort(404, "An approved visit summary is unavailable.")
+    return render_template("patient_visit_summary.html", visit=summary)
+
 
 def workflow_rpc(function, encounter_id, **params):
     return supabase.rpc(function, {"p_encounter_id": encounter_id, **params}).execute().data

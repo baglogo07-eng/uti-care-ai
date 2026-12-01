@@ -55,11 +55,8 @@
     </style>
 </head>
 <body>
+    {% include 'clinician_nav.html' %}
 <main class="dashboard">
-    <form action="{{ url_for('clinician_logout') }}" method="post">
-        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        <button type="submit">Sign out</button>
-    </form>
     <h1>U Screen</h1>
     <p class="muted">Clinician Dashboard — Development Preview</p>
 
@@ -80,6 +77,7 @@
 
     <section class="panel">
         <h2>Recent Encounters</h2>
+        <p class="muted">Use View Encounter to review the screening and see assignment options.</p>
 
         {% for patient in recent_encounters %}
         <div class="patient-row">
@@ -90,14 +88,23 @@
                 </strong>
                 <p class="muted">
                     Age:
-                    {{ patient.age | default('Not recorded', true) }}
+                    {{ patient.patient_age | default('Not recorded', true) }}
                 </p>
             </div>
 
-            <a href="{{ url_for('clinician_encounter',
-                                encounter_id=patient.encounter_id) }}">
-                View Encounter
-            </a>
+            <div class="visit-actions">
+                <a href="{{ url_for('clinician_encounter', encounter_id=patient.encounter_id) }}">View Encounter</a>
+                {% if patient.visit_status in ('submitted', 'awaiting_patient', 'screening_stopped', 'completed') %}
+                {% if patient.patient_user_id %}
+                <a href="{{ url_for('clinician_messages', encounter_id=patient.encounter_id) }}">Connect with Patient</a>
+                {% endif %}
+                <a href="{{ url_for('clinician_review', encounter_id=patient.encounter_id) }}">
+                    {{ 'View Approved Visit' if patient.visit_status == 'completed' else
+                       'Document Escalation' if patient.visit_status == 'screening_stopped' else
+                       'Prescription & Complete Visit' }}
+                </a>
+                {% endif %}
+            </div>
         </div>
         {% else %}
         <p>No patient encounters have been recorded yet.</p>

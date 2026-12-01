@@ -1,271 +1,29 @@
-
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Medical History Interview | U Screen</title>
-    <link rel="stylesheet"
-          href="{{ url_for('static', filename='css/style.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <script src="{{ url_for('static', filename='js/screening_voice.js') }}" defer></script>
 </head>
 <body>
-    <div class="container">
-        <h1>U Screen</h1>
-        <h2>Medical History Interview</h2>
+    <main class="container" id="voice-workflow" data-csrf="{{ csrf_token() }}"
+          data-encounter="{{ g.workflow.encounter_id }}"
+          data-submission="{{ url_for('submission') }}"
+          data-resuming="{{ 'true' if interview_started else 'false' }}">
+        {% set step = 4 %}{% include 'screening_progress.html' %}
+        <h1>Medical History Interview</h1>
+        <p>Our virtual assistant will ask about your medical history. Use fictional information for this demonstration.</p>
+        <p id="voice-status" role="status">Microphone inactive</p>
 
-        <p>
-            Your preliminary screening is complete.
-            Next, our virtual assistant will ask you
-            questions about your medical history.
-        </p>
+        <button type="button" id="start-button">{{ 'Resume Interview' if interview_started else 'Start Interview' }}</button>
+        <button type="button" id="stop-button" disabled>Finish Interview and Continue</button>
 
-
-        <p id="voice-status">Microphone inactive</p>
-
-        <button type="button" id="start-button">
-            🎙️ Start Interview
-        </button>
-
-        <button type="button" id="stop-button" disabled>
-            Finish Interview
-        </button>
-
-        <p>
-            <small>
-                This is a demonstration using fictional patient
-                information. It does not provide medical care.
-            </small>
-        </p>
-    </div>
-
-    <script>
-
-const csrfToken = {{ csrf_token() | tojson }};
-const startButton = document.getElementById("start-button");
-const stopButton = document.getElementById("stop-button");
-const voiceStatus = document.getElementById("voice-status");
-
-
-let peerConnection = null;
-let microphoneStream = null;
-let audioElement = null;
-let dataChannel = null;
-
-const pendingTranscriptSaves = new Set();
-let transcriptSaveFailed = false;
-
-startButton.addEventListener("click", async () => {
-    startButton.disabled = true;
-    voiceStatus.textContent = "Connecting to voice assistant...";
-
-    try {
-        // Request a short-lived credential from Flask.
-        const tokenResponse = await fetch("/voice-session", {
-            method: "POST",
-            headers: {"X-CSRF-Token": csrfToken}
-        });
-
-        if (!tokenResponse.ok) {
-            throw new Error("Unable to create voice session.");
-        }
-
-        const tokenData = await tokenResponse.json();
-        const ephemeralKey = tokenData.value || tokenData.client_secret?.value;
-
-        if (!ephemeralKey) {
-            throw new Error("Voice session credential missing.");
-        }
-
-        microphoneStream = await navigator.mediaDevices.getUserMedia({
-            audio: true
-        });
-
-        peerConnection = new RTCPeerConnection();
-
-        audioElement = document.createElement("audio");
-        audioElement.autoplay = true;
-
-        peerConnection.ontrack = (event) => {
-            audioElement.srcObject = event.streams[0];
-        };
-
-        for (const track of microphoneStream.getTracks()) {
-            peerConnection.addTrack(track, microphoneStream);
-        }
-
-        dataChannel = peerConnection.createDataChannel("oai-events");
-
-        dataChannel.addEventListener("open", () => {
-            voiceStatus.textContent = "Microphone connected. Interview active.";
-            stopButton.disabled = false;
-
-            // Ask the assistant to begin the interview.
-            dataChannel.send(JSON.stringify({
-                type: "response.create",
-                response: {
-                    instructions: "Begin the medical history interview by asking your first question."
-                }
-            }));
-        });
-
-dataChannel.addEventListener("message", async (event) => {
-    const data = JSON.parse(event.data);
-
-    let role = null;
-    let content = null;
-    let messageId = null;
-
-    // Completed patient speech
-    if (
-        data.type ===
-        "conversation.item.input_audio_transcription.completed"
-    ) {
-        role = "user";
-        content = data.transcript;
-        messageId = data.item_id;
-    }
-
-    // Completed assistant speech
-    if (
-        data.type ===
-        "response.output_audio_transcript.done" ||
-        data.type ===
-        "response.output_audio_transcription.done"
-    ) {
-        role = "assistant";
-        content = data.transcript;
-        messageId = data.item_id;
-    }
-
-    if (!role || !content || !messageId) {
-        return;
-    }
-
-    const savePromise = (async () => {
-        try {
-        const response = await fetch("/save-voice-message", {
-            method: "POST",
-            headers: {
-                "Content-Type": "application/json",
-                "X-CSRF-Token": csrfToken
-            },
-            body: JSON.stringify({
-                message_id: messageId,
-                role: role,
-                content: content
-            })
-        });
-
-        if (!response.ok) {
-            throw new Error("Transcript save failed");
-        }
-
-        } catch (error) {
-            voiceStatus.textContent =
-                "Some interview information could not be saved.";
-            console.error("Voice transcript save failed:", error);
-            transcriptSaveFailed = true;
-}
-
-    })();
-
-    pendingTranscriptSaves.add(savePromise);
-
-    savePromise.finally(() => {
-        pendingTranscriptSaves.delete(savePromise);
-    });
-});
-
-
-        const offer = await peerConnection.createOffer();
-        await peerConnection.setLocalDescription(offer);
-
-        const sdpResponse = await fetch(
-            "https://api.openai.com/v1/realtime/calls",
-            {
-                method: "POST",
-                headers: {
-                    "Authorization": `Bearer ${ephemeralKey}`,
-                    "Content-Type": "application/sdp"
-                },
-                body: offer.sdp
-            }
-        );
-
-        if (!sdpResponse.ok) {
-            throw new Error("Voice connection failed.");
-        }
-
-        const answerSdp = await sdpResponse.text();
-
-        await peerConnection.setRemoteDescription({
-            type: "answer",
-            sdp: answerSdp
-        });
-
-    } catch (error) {
-        console.error(error);
-        voiceStatus.textContent = "Unable to connect microphone.";
-        startButton.disabled = false;
-        stopButton.disabled = true;
-
-        microphoneStream?.getTracks().forEach(track => track.stop());
-        peerConnection?.close();
-    }
-});
-
-
-stopButton.addEventListener("click", async () => {
-    stopButton.disabled = true;
-    startButton.disabled = true;
-
-    voiceStatus.textContent = "Finishing interview...";
-
-    // Stop recording and close the voice connection.
-    microphoneStream?.getTracks().forEach(track => track.stop());
-    peerConnection?.close();
-
-    microphoneStream = null;
-    peerConnection = null;
-    dataChannel = null;
-
-    if (audioElement) {
-        audioElement.srcObject = null;
-    }
-
-    try {
-        // Wait for transcript messages already being saved.
-        await Promise.all([...pendingTranscriptSaves]);
-
-        if (transcriptSaveFailed) {
-            voiceStatus.textContent = "Some interview information could not be saved. No note was prepared.";
-            startButton.disabled = false;
-            return;
-        }
-
-        voiceStatus.textContent = "Preparing SOAP note...";
-
-        const response = await fetch("/generate-soap", {
-            method: "POST",
-            headers: {"X-CSRF-Token": csrfToken}
-        });
-
-        if (!response.ok) {
-            throw new Error("SOAP note generation failed.");
-        }
-
-        voiceStatus.textContent =
-            "Interview complete. SOAP note prepared for clinician review.";
-
-    } catch (error) {
-        console.error("Interview completion failed:", error);
-
-        voiceStatus.textContent =
-            "Interview ended, but the SOAP note could not be prepared.";
-    }
-});
-
-
-    </script>
+        {% if interview_started %}
+        <a id="review-saved-interview" class="screening-back" href="{{ url_for('submission') }}">Continue with saved interview</a>
+        {% endif %}
+        <a id="voice-back" class="screening-back" href="{{ url_for('uti_assessment') }}">Back to Symptoms</a>
+    </main>
 </body>
 </html>

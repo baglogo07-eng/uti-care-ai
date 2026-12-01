@@ -135,14 +135,18 @@ class PatientAuthTests(AuthTestCase):
     def test_guest_can_start_intake_without_authentication(self):
         page = self.browser.get("/", base_url=BASE_URL)
         self.assertIn(b"Continue as guest", page.data)
-        self.database.table.return_value.insert.return_value.execute.side_effect = [
-            SimpleNamespace(data=[{"patient_id": "fictional-patient"}]),
-            SimpleNamespace(data=[{"encounter_id": "fictional-encounter"}]),
-        ]
+        self.database.rpc.return_value.execute.return_value = SimpleNamespace(data=ENCOUNTER_ID)
+        with self.browser.session_transaction(base_url=BASE_URL) as state:
+            guest_intake_id = state["guest_intake_id"]
         response = self.post_form("/submit", {
-            "first_name": "Fictional", "last_name": "Patient", "age": "34"
+            "first_name": "Fictional", "last_name": "Patient", "age": "34",
+            "guest_intake_id": guest_intake_id,
         }, token_page="/")
-        self.assertEqual((response.status_code, response.location), (302, "/questionnaire"))
+        self.assertEqual((response.status_code, response.location), (303, "/screening/resume"))
+        self.database.rpc.assert_called_once_with("start_guest_screening", {
+            "p_request_id": guest_intake_id, "p_first_name": "Fictional",
+            "p_last_name": "Patient", "p_age": 34,
+        })
         self.password_auth.get_user.assert_not_called()
         self.password_auth.sign_in_with_password.assert_not_called()
 

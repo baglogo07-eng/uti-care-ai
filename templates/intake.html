@@ -9,6 +9,7 @@
 </head>
 <body>
 <div class="container">
+    {% set step = 1 %}{% include 'screening_progress.html' %}
     <h1>Patient Intake</h1>
     <nav class="patient-intake-account" aria-label="Patient account">
         {% if patient_signed_in %}
@@ -22,7 +23,9 @@
         <a href="{{ url_for('patient_register') }}">Create an account</a>
         {% endif %}
     </nav>
-    {% if intake_request_id %}
+    {% if editing %}
+    <p>Review your intake details.</p>
+    {% elif intake_request_id %}
     <p>Enter your details to begin. If you already have a screening in progress, you’ll resume it.</p>
     {% else %}
     <p>Complete this form to begin a guest screening.</p>
@@ -31,25 +34,34 @@
     <p class="patient-auth-error" role="alert">{{ intake_error }}</p>
     {% endif %}
 
-    <form action="{{ url_for('patient_intake' if intake_request_id else 'submit') }}" method="post">
+    {% if guest_resume %}
+    <p><a href="{{ url_for('resume_screening') }}">Resume Guest Screening</a></p>
+    {% else %}
+    <form action="{{ url_for('workflow_intake' if editing else 'patient_intake' if intake_request_id else 'submit') }}" method="post">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        {% if editing %}
+        <input type="hidden" name="screening_id" value="{{ g.workflow.encounter_id }}">
+        {% elif guest_intake_id %}
+        <input type="hidden" name="guest_intake_id" value="{{ guest_intake_id }}">
+        {% endif %}
         {% if intake_request_id %}
         <input type="hidden" name="intake_request_id" value="{{ intake_request_id }}">
         {% endif %}
 
         <label for="first_name">First name</label>
         <input type="text" id="first_name" name="first_name" value="{{ first_name | default('') }}"
-               {% if intake_request_id %}maxlength="200"{% endif %} required>
+               maxlength="200" required>
 
         <label for="last_name">Last name</label>
         <input type="text" id="last_name" name="last_name" value="{{ last_name | default('') }}"
-               {% if intake_request_id %}maxlength="200"{% endif %} required>
+               maxlength="200" required>
 
         <label for="age">Age</label>
         <input type="number" id="age" name="age" min="18" max="64" value="{{ age | default('') }}" required>
 
-        <button type="submit">{{ 'Continue' if intake_request_id else 'Continue as guest' }}</button>
+        <button type="submit">{{ 'Continue' if intake_request_id or editing else 'Continue as guest' }}</button>
     </form>
+    {% endif %}
 </div>
 </body>
 </html>

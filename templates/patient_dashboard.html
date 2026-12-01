@@ -19,6 +19,7 @@
         <section class="patient-dashboard-welcome">
             <h1>Welcome to U Screen</h1>
             <p>Start a screening or check the status of a previous visit.</p>
+            <p><a href="{{ url_for('patient_resume') }}">Resume Unfinished Screening</a></p>
             <a class="patient-dashboard-start" href="{{ url_for('patient_intake') }}">Start New Screening</a>
         </section>
 

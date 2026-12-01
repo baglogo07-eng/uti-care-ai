@@ -1,0 +1,10 @@
+<nav class="screening-progress" aria-label="Screening progress">
+    <ol>
+        {% for title in ('Intake', 'Safety Screening', 'Symptoms', 'AI Interview', 'Submission') %}
+        <li{% if loop.index == step %} aria-current="step"{% endif %}{% if loop.index < step or submitted %} class="screening-step-complete"{% endif %}>
+            <span class="screening-step-number" aria-hidden="true">{{ loop.index }}</span>
+            {{ title }}
+        </li>
+        {% endfor %}
+    </ol>
+</nav>

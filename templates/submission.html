@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Submission | U Screen</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    {% if not submitted %}<script src="{{ url_for('static', filename='js/screening_submission.js') }}" defer></script>{% endif %}
+</head>
+<body>
+    <main class="container">
+        {% set step = 5 %}{% include 'screening_progress.html' %}
+        {% if submitted %}
+        <h1>Screening submitted</h1>
+        <p>Your screening was saved for clinician review.</p>
+        {% if owner %}
+        <a class="patient-dashboard-start" href="{{ url_for('patient_dashboard') }}">Return to patient dashboard</a>
+        {% else %}
+        <form method="post" action="{{ url_for('new_guest_screening') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="screening_id" value="{{ g.workflow.encounter_id }}">
+            <button type="submit">Start New Screening</button>
+        </form>
+        {% endif %}
+        {% else %}
+        <h1>Submit your screening</h1>
+        <p>Your saved responses and interview will be sent for clinician review.</p>
+        <form id="screening-submission" data-confirmation="{{ url_for('submission') }}" method="post" action="{{ url_for('generate_soap') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="screening_id" value="{{ g.workflow.encounter_id }}">
+            <button type="submit">Submit Screening</button>
+        </form>
+        <p id="submission-status" role="status"></p>
+        <a class="screening-back" href="{{ url_for('history') }}">Back to AI Interview</a>
+        {% endif %}
+    </main>
+</body>
+</html>

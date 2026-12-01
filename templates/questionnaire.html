@@ -63,6 +63,7 @@ label.answer-option:hover {
         <div class="card-body p-4 p-md-5">
 
             <p class="text-primary fw-bold">U SCREEN</p>
+            {% set step = 2 %}{% include 'screening_progress.html' %}
             <h2>Patient Safety Screening</h2>
             <p class="text-muted">
                 Please answer the following questions.
@@ -72,6 +73,7 @@ label.answer-option:hover {
 
             <form action="/screening" method="POST">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="screening_id" value="{{ g.workflow.encounter_id }}">
 
                 {% set questions = [
                     ("confusion", "Are you experiencing new confusion or difficulty thinking clearly?"),
@@ -85,8 +87,7 @@ label.answer-option:hover {
                 ] %}
 
                 {% for name, question in questions %}
-<div class="mb-4 screening-question"
-     {% if not loop.first %}hidden{% endif %}>
+<div class="mb-4 screening-question">
                     <h5 class="mb-3">{{ loop.index }}. {{ question }}</h5>
 
                     <div class="row g-2">
@@ -97,6 +98,7 @@ label.answer-option:hover {
                                    name="{{ name }}"
                                    id="{{ name }}_{{ loop.index }}"
                                    value="{{ answer }}"
+                                   {% if name in answers and answers[name] == (answer == "Yes") %}checked{% endif %}
                                    required>
 
                             <label class="answer-option"
@@ -114,29 +116,11 @@ label.answer-option:hover {
                     Continue
                 </button>
 
-            </form>
+            <button type="submit" class="screening-back screening-back-button" name="navigation" value="back" formnovalidate>Back to Intake</button>
+        </form>
         </div>
     </div>
 </div>
 </div>
 </body>
 </html>
-<script>
-    const questions = document.querySelectorAll(".screening-question");
-    let currentQuestion = 0;
-
-    questions.forEach((question, index) => {
-        const answers = question.querySelectorAll('input[type="radio"]');
-
-        answers.forEach(answer => {
-            answer.addEventListener("change", () => {
-                if (index < questions.length - 1) {
-                    question.hidden = true;
-                    questions[index + 1].hidden = false;
-                    currentQuestion = index + 1;
-                }
-            });
-        });
-    });
-</script>
-

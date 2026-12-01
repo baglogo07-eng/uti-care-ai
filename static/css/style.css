@@ -346,3 +346,57 @@ button:hover {
     color: #075c68;
     font-weight: 600;
 }
+
+/* Screening progress and step navigation */
+.screening-progress ol {
+    display: flex;
+    flex-wrap: wrap;
+    padding: 0;
+    margin: 0 0 24px;
+    gap: 8px;
+    list-style: none;
+}
+
+.screening-progress li {
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    padding: 5px 8px;
+    border-radius: 6px;
+    background: #edf3f5;
+    font-size: .875rem;
+}
+
+.screening-progress li[aria-current="step"] {
+    background: #15324f;
+    color: #fff;
+    font-weight: 700;
+}
+
+.screening-progress .screening-step-complete {
+    background: #e9f5f0;
+    color: #215640;
+}
+
+.screening-step-number { font-weight: 700; }
+
+.screening-back {
+    display: inline-block;
+    margin: 16px 12px 0 0;
+    color: #075c68;
+    font-weight: 600;
+}
+
+.screening-back[hidden] { display: none; }
+
+#voice-workflow button + button { margin-top: 10px; }
+#voice-workflow button:disabled, #screening-submission button:disabled { opacity: .65; cursor: wait; }
+
+.screening-back-button,
+.screening-back-button:hover {
+    width: auto;
+    padding: 6px 0;
+    background: transparent;
+    color: #075c68;
+    text-decoration: underline;
+}

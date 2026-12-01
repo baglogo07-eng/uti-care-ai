@@ -10,6 +10,7 @@
 
 <body>
     <div class="container">
+        {% set step = 3 %}{% include 'screening_progress.html' %}
         <h1 style="color: #087f8c;">U Screen</h1>
         <p>Virtual Urgent Care Screening</p>
 
@@ -35,26 +36,28 @@
 
         <form action="/uti-symptoms" method="POST">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="screening_id" value="{{ g.workflow.encounter_id }}">
 
             <div class="question">
                 <p>1. Do you experience pain or burning when urinating?</p>
-                <label><input type="radio" name="dysuria" value="Yes" required> Yes</label>
-                <label><input type="radio" name="dysuria" value="No"> No</label>
+                <label><input type="radio" name="dysuria" value="Yes" {% if answers.get("dysuria") is sameas true %}checked{% endif %} required> Yes</label>
+                <label><input type="radio" name="dysuria" value="No" {% if answers.get("dysuria") is sameas false %}checked{% endif %}> No</label>
             </div>
 
             <div class="question">
                 <p>2. Have you recently started urinating more often at night?</p>
-                <label><input type="radio" name="nocturia" value="Yes" required> Yes</label>
-                <label><input type="radio" name="nocturia" value="No"> No</label>
+                <label><input type="radio" name="nocturia" value="Yes" {% if answers.get("nocturia") is sameas true %}checked{% endif %} required> Yes</label>
+                <label><input type="radio" name="nocturia" value="No" {% if answers.get("nocturia") is sameas false %}checked{% endif %}> No</label>
             </div>
 
             <div class="question">
                 <p>3. Have you noticed cloudy urine?</p>
-                <label><input type="radio" name="cloudy_urine" value="Yes" required> Yes</label>
-                <label><input type="radio" name="cloudy_urine" value="No"> No</label>
+                <label><input type="radio" name="cloudy_urine" value="Yes" {% if answers.get("cloudy_urine") is sameas true %}checked{% endif %} required> Yes</label>
+                <label><input type="radio" name="cloudy_urine" value="No" {% if answers.get("cloudy_urine") is sameas false %}checked{% endif %}> No</label>
             </div>
 
             <button type="submit">Continue to Medical History</button>
+        <button type="submit" class="screening-back screening-back-button" name="navigation" value="back" formnovalidate>Back to Safety Screening</button>
         </form>
     </div>
 </body>

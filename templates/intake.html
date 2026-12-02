@@ -26,7 +26,7 @@
     {% if editing %}
     <p>Review your intake details.</p>
     {% elif intake_request_id %}
-    <p>Enter your details to begin. If you already have a screening in progress, you’ll resume it.</p>
+    <p>Enter your details to begin a new screening.</p>
     {% else %}
     <p>Complete this form to begin a guest screening.</p>
     {% endif %}
@@ -36,7 +36,7 @@
 
     {% if guest_resume %}
     <p><a href="{{ url_for('resume_screening') }}">Resume Guest Screening</a></p>
-    {% else %}
+    {% endif %}
     <form action="{{ url_for('workflow_intake' if editing else 'patient_intake' if intake_request_id else 'submit') }}" method="post">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         {% if editing %}
@@ -59,9 +59,16 @@
         <label for="age">Age</label>
         <input type="number" id="age" name="age" min="18" max="64" value="{{ age | default('') }}" required>
 
+        <label for="sex-assigned-at-birth">Sex assigned at birth</label>
+        <select id="sex-assigned-at-birth" name="sex_assigned_at_birth" required>
+            <option value="" disabled {% if not sex_assigned_at_birth %}selected{% endif %}>Select an option</option>
+            {% for value, label in (('male', 'Male'), ('female', 'Female'), ('prefer_not_to_answer', 'Prefer not to answer')) %}
+            <option value="{{ value }}" {% if sex_assigned_at_birth == value %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+        </select>
+
         <button type="submit">{{ 'Continue' if intake_request_id or editing else 'Continue as guest' }}</button>
     </form>
-    {% endif %}
 </div>
 </body>
 </html>

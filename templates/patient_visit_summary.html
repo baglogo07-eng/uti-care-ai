@@ -17,11 +17,13 @@
         <section class="patient-dashboard-visits">
             <h2>Summary from your clinician</h2>
             <p class="visit-message-body">{{ visit.summary }}</p>
+            {% if visit.directions %}
+            <h2>Directions to Patient</h2>
+            <p class="visit-message-body">{{ visit.directions }}</p>
+            {% endif %}
             {% if visit.prescription %}
-            <h2>Simulated prescription</h2>
-            <p><strong>Simulation only · Non-dispensable</strong></p>
-            <p class="visit-message-body">{{ visit.prescription.item }}</p>
-            <p class="visit-message-body">{{ visit.prescription.directions }}</p>
+            {% set prescription = visit.prescription %}
+            {% include 'simulated_prescription.html' %}
             {% elif visit.decision == 'no_prescription' %}
             <p>No prescription recorded.</p>
             {% endif %}

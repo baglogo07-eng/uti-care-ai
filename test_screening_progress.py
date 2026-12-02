@@ -64,6 +64,8 @@ class ScreeningProgressTests(AuthTestCase):
         })
 
     def api(self, path, **fields):
+        if path == "/generate-soap":
+            return self.form(path, **{"guest_follow_up_email": "guest@example.test", **fields})
         return self.browser.post(path, base_url=BASE_URL, json=fields, headers={
             "X-CSRF-Token": "fictional-form-token", "X-Screening-Id": ENCOUNTER_ID,
         })
@@ -87,7 +89,7 @@ class ScreeningProgressTests(AuthTestCase):
         page = self.get("/screening/intake")
         self.assertIn(b'value="Fictional"', page.data)
         self.assertEqual(self.form("/screening/intake", first_name="Fictional", last_name="Updated",
-                                   age="33").location, "/questionnaire")
+                                   age="33", sex_assigned_at_birth="female").location, "/questionnaire")
         self.assertIn(b'value="Updated"', self.get("/screening/intake").data)
 
     def test_back_saves_partial_answers_and_disables_forward_navigation_until_reviewed(self):
@@ -122,13 +124,13 @@ class ScreeningProgressTests(AuthTestCase):
         patient_auth = SimpleNamespace(get_user=Mock(return_value=SimpleNamespace(user=SimpleNamespace(
             id=PATIENT_ID, email_confirmed_at="confirmed", app_metadata={}))))
         patient_db = Mock(auth=patient_auth)
-        patient_db.table.return_value.select.return_value.eq.return_value.eq.return_value.limit.return_value.execute.return_value = (
+        patient_db.table.return_value.select.return_value.eq.return_value.eq.return_value.eq.return_value.limit.return_value.execute.return_value = (
             SimpleNamespace(data=[{"encounter_id": ENCOUNTER_ID}])
         )
         self.module.create_client.return_value = patient_db
         self.browser = self.module.app.test_client()
         self.browser.set_cookie(self.module.PATIENT_COOKIE, FICTIONAL_SESSION.access_token)
-        self.assertEqual(self.get("/patient/resume").location, "/screening/resume")
+        self.assertEqual(self.get(f"/patient/resume/{ENCOUNTER_ID}").location, "/screening/resume")
         self.assertEqual(self.get("/screening/resume").location, "/history")
         self.assertIn(b"Resume Interview", self.get("/history").data)
         patient_db.postgrest.auth.assert_called_once_with(FICTIONAL_SESSION.access_token)
@@ -170,6 +172,44 @@ class ScreeningProgressTests(AuthTestCase):
             self.assertIsNone(self.claim)
             self.assertTrue(self.api("/generate-soap").json["saved"])
 
+    def test_guest_contact_is_required_and_only_sent_to_the_submission_claim(self):
+        self.advanced()
+        self.progress["interview_started"] = True
+        page = self.get("/submission")
+        self.assertIn(b"Where should we contact you?", page.data)
+        self.assertIn(b'required', page.data)
+        self.assertIn(b"No actual clinician email or prescription", page.data)
+        for email in ("", "bad@", "a..b@example.test", "guest@invalid"):
+            self.assertEqual(self.api("/generate-soap", guest_follow_up_email=email).status_code, 400)
+        self.assertFalse(any(call.args[0] == "claim_screening_submission"
+                             for call in self.database.rpc.call_args_list))
+        with patch.object(self.module, "get_interview_transcript", return_value="USER: Fictional answer"), \
+                patch.object(self.module, "generate_soap_note", return_value={"hpi": "Fictional"}) as generate:
+            self.assertTrue(self.api("/generate-soap", guest_follow_up_email="  guest@example.test ").json["saved"])
+            self.assertTrue(self.api("/generate-soap", guest_follow_up_email="another@example.test").json["saved"])
+            generate.assert_called_once_with("USER: Fictional answer")
+        self.assertEqual([call.args for call in self.database.rpc.call_args_list
+                          if call.args[0] == "claim_screening_submission"], [
+            ("claim_screening_submission", {"p_encounter_id": ENCOUNTER_ID, "p_guest_email": "guest@example.test"})
+        ])
+        confirmation = self.get("/submission").data
+        self.assertIn(b"Email is the intended follow-up method", confirmation)
+        self.assertNotIn(b"guest@example.test", confirmation)
+
+    def test_authenticated_submission_does_not_collect_guest_contact(self):
+        self.advanced()
+        self.progress.update(owner=PATIENT_ID, interview_started=True)
+        with self.browser.session_transaction(base_url=BASE_URL) as state:
+            state["patient_encounter_owner"] = PATIENT_ID
+        patient = SimpleNamespace(id=PATIENT_ID, email_confirmed_at="confirmed", app_metadata={})
+        self.password_auth.get_user.return_value = SimpleNamespace(user=patient)
+        self.browser.set_cookie(self.module.PATIENT_COOKIE, FICTIONAL_SESSION.access_token)
+        self.assertNotIn(b'guest_follow_up_email', self.get("/submission").data)
+        with patch.object(self.module, "get_interview_transcript", return_value="USER: Fictional answer"), \
+                patch.object(self.module, "generate_soap_note", return_value={"hpi": "Fictional"}):
+            self.assertTrue(self.form("/generate-soap").json["saved"])
+        self.database.rpc.assert_any_call("claim_screening_submission", {"p_encounter_id": ENCOUNTER_ID})
+
     def test_signed_out_visitors_cannot_skip_intake(self):
         self.browser = self.module.app.test_client()
         for path in ("/questionnaire", "/uti-assessment", "/history", "/submission"):
@@ -182,12 +222,13 @@ class ScreeningProgressTests(AuthTestCase):
             csrf = state["csrf_token"]
             guest_id = state["guest_intake_id"]
         form = {"csrf_token": csrf, "guest_intake_id": guest_id, "first_name": "Fictional",
-                "last_name": "Patient", "age": "33"}
+                "last_name": "Patient", "age": "33", "sex_assigned_at_birth": "male"}
         for _ in range(2):
             response = self.browser.post("/submit", base_url=BASE_URL, data=form)
             self.assertEqual(response.location, "/screening/resume")
-        self.database.rpc.assert_called_once_with("start_guest_screening", {
-            "p_request_id": guest_id, "p_first_name": "Fictional", "p_last_name": "Patient", "p_age": 33,
+        self.assertEqual(self.database.rpc.call_count, 2)
+        self.database.rpc.assert_called_with("start_guest_screening", {
+            "p_request_id": guest_id, "p_first_name": "Fictional", "p_last_name": "Patient", "p_age": 33, "p_sex_assigned_at_birth": "male",
         })
         self.assertIn(b"Resume Guest Screening", self.get("/").data)
         self.assertEqual(self.get("/screening/resume").location, "/questionnaire")
@@ -205,3 +246,57 @@ class ScreeningProgressTests(AuthTestCase):
         self.assertEqual(realtime["model"], "gpt-realtime-mini")
         self.assertEqual(realtime["audio"]["input"]["transcription"]["model"], "gpt-4o-mini-transcribe")
         self.assertIn("USER: Fictional answer", realtime["instructions"])
+
+    def test_new_voice_session_uses_only_current_structured_briefing(self):
+        self.advanced()
+        self.progress["intake"]["sex_assigned_at_birth"] = "prefer_not_to_answer"
+        provider = Mock()
+        provider.json.return_value = {"value": "fictional-ephemeral-credential"}
+        with patch.dict("os.environ", {"OPENAI_API_KEY": "fictional-key"}), \
+                patch.object(self.module, "get_interview_transcript") as transcript, \
+                patch.object(self.module.requests, "post", return_value=provider) as create:
+            self.assertEqual(self.api("/voice-session").status_code, 200)
+        instructions = create.call_args.kwargs["json"]["session"]["instructions"]
+        transcript.assert_not_called()
+        self.assertIn('"sex_assigned_at_birth": "Prefer not to answer"', instructions)
+        self.assertIn('"urinary_symptoms":', instructions)
+        self.assertIn("Do not infer reproductive anatomy", instructions)
+        self.assertNotIn('"first_name"', instructions)
+        self.assertIn(b'data-resuming="false"', self.get("/history").data)
+
+    def test_two_guest_forms_in_same_browser_choose_different_visits(self):
+        self.browser = self.module.app.test_client()
+        fresh_encounter = "eeeeeeee-eeee-4eee-eeee-eeeeeeeeeeee"
+        requests = {}
+
+        def guest_rpc(name, args):
+            if name == "start_guest_screening":
+                encounter = requests.setdefault(args["p_request_id"],
+                                                fresh_encounter if requests else ENCOUNTER_ID)
+                return Mock(execute=Mock(return_value=SimpleNamespace(data=encounter)))
+            self.progress["encounter_id"] = args["p_encounter_id"]
+            return self.rpc(name, args)
+
+        self.database.rpc.side_effect = guest_rpc
+        def open_guest_form(name):
+            page = self.get("/")
+            self.assertNotIn(b'value="Prior fictional patient"', page.data)
+            with self.browser.session_transaction(base_url=BASE_URL) as state:
+                return {"csrf_token": state["csrf_token"], "guest_intake_id": state["guest_intake_id"],
+                        "first_name": name, "last_name": "Guest", "age": "33", "sex_assigned_at_birth": "female"}
+
+        first = open_guest_form("Prior fictional patient")
+        self.assertEqual(self.browser.post("/submit", base_url=BASE_URL, data=first).status_code, 303)
+        self.progress["submitted"] = True
+        self.assertEqual(self.get("/screening/resume").location, "/submission")
+        second = open_guest_form("Second fictional patient")
+        self.assertEqual(self.browser.post("/submit", base_url=BASE_URL, data=first).status_code, 409)
+        for _ in range(2):
+            self.assertEqual(self.browser.post("/submit", base_url=BASE_URL, data=second).status_code, 303)
+        self.assertEqual(set(requests.values()), {ENCOUNTER_ID, fresh_encounter})
+        with self.browser.session_transaction(base_url=BASE_URL) as state:
+            self.assertEqual(state["encounter_id"], fresh_encounter)
+        stale = self.browser.post("/screening", base_url=BASE_URL, data={
+            "csrf_token": second["csrf_token"], "screening_id": ENCOUNTER_ID,
+        })
+        self.assertEqual(stale.status_code, 409)

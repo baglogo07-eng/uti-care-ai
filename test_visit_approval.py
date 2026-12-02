@@ -20,7 +20,7 @@ class VisitApprovalTests(AuthTestCase):
         self.user_db = Mock(auth=self.password_auth)
         self.module.create_client.return_value = self.user_db
         self.user_db.rpc.side_effect = self.rpc
-        self.details = {"review": None, "fictional": False, "safety": "CONTINUE",
+        self.details = {"review": None, "safety": "CONTINUE",
                         "ai_note": {"hpi": "Fictional AI draft"}}
         self.summary = None
         self.calls = []
@@ -31,7 +31,7 @@ class VisitApprovalTests(AuthTestCase):
         if not self.allowed:
             raise APIError({"code": "42501", "message": "Fictional private database error"})
         values = {"clinician_visit_review": self.details, "save_clinician_visit_review": REVISION,
-                  "approve_clinician_visit_review": True, "mark_fictional_visit": True,
+                  "approve_clinician_visit_review": True,
                   "patient_approved_visit": self.summary}
         return Mock(execute=Mock(return_value=SimpleNamespace(data=values[name])))
 
@@ -55,8 +55,10 @@ class VisitApprovalTests(AuthTestCase):
         response = self.browser.get(REVIEW, base_url=BASE_URL)
         self.assertEqual(response.status_code, 200)
         self.assertIn(b"Fictional AI draft", response.data)
-        self.assertIn(b"Complete without a prescription", response.data)
-        self.assertNotIn(b"Simulated prescription", response.data)
+        self.assertIn(b"Do Not Prescribe Medication", response.data)
+        self.assertIn(b"Prescribe Medication</option>", response.data)
+        self.assertNotIn(b"disabled>Prescribe Medication", response.data)
+        self.assertRegex(response.data, rb'id="simulated-rx-fields" hidden disabled')
         self.assertNotIn(b"Approve &amp; Complete Visit", response.data)
         self.user_db.postgrest.auth.assert_called_once_with("fictional-staff-token")
 
@@ -68,7 +70,7 @@ class VisitApprovalTests(AuthTestCase):
         self.details["ai_note"] = note
         page = self.browser.get(REVIEW, base_url=BASE_URL).data
         self.assertIn(b"View original AI SOAP draft", page)
-        self.assertLess(page.index(b'id="soap-review"'), page.index(b"Fictional visit designation"))
+        self.assertNotIn(b"Fictional visit designation", page)
         for name, value in note.items():
             self.assertIn(f'id="review-{name}" name="{name}" rows="2" maxlength="8000">{value}'.encode(), page)
         self.assertIn(b"AI-drafted interview evidence for review:\nFictional hpi</textarea>", page)
@@ -102,10 +104,12 @@ class VisitApprovalTests(AuthTestCase):
     def test_save_and_approve_are_distinct_and_approval_requires_checkbox(self):
         self.staff_sign_in()
         saved = self.post(action="save_review", decision="no_prescription", hpi="Fictional edits",
-                          patient_summary="Fictional clinician summary")
+                          patient_summary="Fictional clinician summary", patient_directions="Fictional follow-up",
+                          item="Ignored stale medication")
         self.assertEqual((saved.status_code, saved.location), (303, REVIEW))
         self.assertEqual(self.calls[-1][0], "save_clinician_visit_review")
         self.assertIsNone(self.calls[-1][1]["p_prescription"])
+        self.assertEqual(self.calls[-1][1]["p_patient_directions"], "Fictional follow-up")
         self.assertNotIn("approve_clinician_visit_review", [name for name, _ in self.calls])
         self.assertEqual(self.post(action="approve", revision_id=REVISION).status_code, 400)
         self.assertEqual(self.post(action="approve", revision_id=REVISION, approved="1").status_code, 303)
@@ -115,11 +119,56 @@ class VisitApprovalTests(AuthTestCase):
 
     def test_escalated_form_offers_only_escalation(self):
         self.staff_sign_in("admin")
-        self.details.update(safety="URGENT", fictional=True)
+        self.details.update(safety="URGENT")
         response = self.browser.get(REVIEW, base_url=BASE_URL)
         self.assertIn(b"Document escalation", response.data)
-        self.assertNotIn(b"Complete without a prescription", response.data)
+        self.assertNotIn(b"Do Not Prescribe Medication", response.data)
         self.assertNotIn(b"Simulation only", response.data)
+
+    def test_simulated_prescription_requires_complete_fields_and_separate_approval(self):
+        self.staff_sign_in()
+        page = self.browser.get(REVIEW, base_url=BASE_URL).data
+        for name in ("Macrobid", "Macrodantin", "Bactrim, Septra", "Monurol", "Keflex",
+                     "Augmentin", "Vantin", "Omnicef", "Ceftin", "Cipro", "Levaquin",
+                     "Primsol", "Amoxil", "Principen", "manual medication entry"):
+            self.assertIn(name.encode(), page)
+        self.assertIn(b"Select a medication", page)
+        inputs = {"action": "save_review", "decision": "simulated_prescription",
+                  "patient_summary": "Fictional summary", "patient_directions": "Fictional follow-up"}
+        self.assertEqual(self.post(**inputs).status_code, 400)
+        self.assertNotIn("save_clinician_visit_review", [name for name, _ in self.calls])
+        prescription = {"item": "Fictional item", "dose": "Fictional dose", "route": "Simulated route",
+                        "frequency": "Demo frequency", "duration": "Demo duration", "quantity": "1",
+                        "refills": "0"}
+        self.assertEqual(self.post(**inputs, **prescription).status_code, 303)
+        self.assertEqual(self.calls[-1][1]["p_prescription"], prescription)
+        self.assertEqual(self.calls[-1][1]["p_patient_directions"], "Fictional follow-up")
+        self.details["review"] = {"revision_id": REVISION, "decision": "simulated_prescription",
+                                  "prescription": prescription, "patient_summary": "Fictional summary",
+                                  "edited_note": {name: "" for name, _ in self.module.REVIEW_NOTE_FIELDS}}
+        page = self.browser.get(REVIEW, base_url=BASE_URL).data
+        self.assertIn(b"Approve &amp; Complete Visit", page)
+        for value in prescription.values():
+            self.assertIn(value.encode(), page)
+        self.summary = {"summary": "Fictional approved summary", "decision": "simulated_prescription",
+                        "approved_at": "2026-11-30T14:00:00+00:00", "prescription": prescription}
+        self.patient_sign_in()
+        patient_page = self.browser.get(SUMMARY, base_url=BASE_URL).data
+        self.assertIn(b"Fictional approved summary", patient_page)
+        for value in prescription.values():
+            self.assertIn(value.encode(), patient_page)
+
+    def test_approved_directions_without_prescription_require_patient_access(self):
+        self.assertEqual(self.browser.get(SUMMARY, base_url=BASE_URL).location, "/patient/login")
+        self.patient_sign_in()
+        self.assertEqual(self.browser.get(SUMMARY, base_url=BASE_URL).status_code, 404)
+        self.summary = {"summary": "Fictional approved summary", "decision": "no_prescription",
+                        "approved_at": "2026-11-30T14:00:00+00:00", "prescription": None,
+                        "directions": "Fictional individualized follow-up"}
+        page = self.browser.get(SUMMARY, base_url=BASE_URL).data
+        self.assertIn(b"Directions to Patient", page)
+        self.assertIn(b"Fictional individualized follow-up", page)
+        self.assertIn(b"No prescription recorded", page)
 
     def test_access_denied_for_unassigned_clinician(self):
         self.staff_sign_in()

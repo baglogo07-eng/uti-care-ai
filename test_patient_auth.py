@@ -138,14 +138,16 @@ class PatientAuthTests(AuthTestCase):
         self.database.rpc.return_value.execute.return_value = SimpleNamespace(data=ENCOUNTER_ID)
         with self.browser.session_transaction(base_url=BASE_URL) as state:
             guest_intake_id = state["guest_intake_id"]
-        response = self.post_form("/submit", {
+            csrf = state["csrf_token"]
+        response = self.browser.post("/submit", base_url=BASE_URL, data={
+            "csrf_token": csrf,
             "first_name": "Fictional", "last_name": "Patient", "age": "34",
-            "guest_intake_id": guest_intake_id,
-        }, token_page="/")
+            "guest_intake_id": guest_intake_id, "sex_assigned_at_birth": "female",
+        })
         self.assertEqual((response.status_code, response.location), (303, "/screening/resume"))
         self.database.rpc.assert_called_once_with("start_guest_screening", {
             "p_request_id": guest_intake_id, "p_first_name": "Fictional",
-            "p_last_name": "Patient", "p_age": 34,
+            "p_last_name": "Patient", "p_age": 34, "p_sex_assigned_at_birth": "female",
         })
         self.password_auth.get_user.assert_not_called()
         self.password_auth.sign_in_with_password.assert_not_called()
@@ -265,7 +267,8 @@ class PatientDashboardTests(AuthTestCase):
         with self.browser.session_transaction(base_url=BASE_URL) as state:
             csrf = state["csrf_token"]
         return {"csrf_token": csrf, "intake_request_id": key,
-                "first_name": "Fictional", "last_name": "Patient", "age": "33"}
+                "first_name": "Fictional", "last_name": "Patient", "age": "33",
+                "sex_assigned_at_birth": "prefer_not_to_answer"}
 
     def test_guest_and_staff_cannot_open_patient_dashboard_or_owned_intake(self):
         for path in (DASHBOARD, PATIENT_INTAKE):
@@ -320,7 +323,7 @@ class PatientDashboardTests(AuthTestCase):
         for call in self.patient_db.rpc.call_args_list:
             self.assertEqual(call.args, ("start_patient_encounter", {
                 "p_request_id": form["intake_request_id"], "p_first_name": "Fictional",
-                "p_last_name": "Patient", "p_age": 33,
+                "p_last_name": "Patient", "p_age": 33, "p_sex_assigned_at_birth": "prefer_not_to_answer",
             }))
         with self.browser.session_transaction(base_url=BASE_URL) as state:
             self.assertEqual(state["encounter_id"], ENCOUNTER_ID)
@@ -336,6 +339,50 @@ class PatientDashboardTests(AuthTestCase):
         ])
         response = self.browser.post(PATIENT_INTAKE, base_url=BASE_URL, data=form)
         self.assertEqual((response.status_code, response.location), (303, DASHBOARD))
+
+    def test_new_patient_intake_is_blank_and_uses_a_new_idempotency_key(self):
+        self.sign_in()
+        first = self.intake_form()
+        second = self.intake_form()
+        self.assertNotEqual(first["intake_request_id"], second["intake_request_id"])
+        self.assertEqual(self.browser.post(PATIENT_INTAKE, base_url=BASE_URL, data=first).status_code, 409)
+        self.patient_db.rpc.return_value.execute.return_value = SimpleNamespace(data=[
+            {"encounter_id": ENCOUNTER_ID, "visit_status": "in_progress",
+             "screening_status": None, "symptoms_complete": False},
+        ])
+        response = self.browser.post(PATIENT_INTAKE, base_url=BASE_URL, data=second)
+        self.assertEqual(response.location, "/questionnaire")
+        self.patient_db.rpc.assert_called_once()
+
+    def test_resume_binds_to_selected_unfinished_owned_encounter(self):
+        self.sign_in()
+        query = self.patient_db.table.return_value.select.return_value
+        query.eq.return_value.eq.return_value.eq.return_value.limit.return_value.execute.return_value = (
+            SimpleNamespace(data=[{"encounter_id": ENCOUNTER_ID}])
+        )
+        self.database.rpc.return_value.execute.return_value = SimpleNamespace(data={
+            "owner": "another-patient", "submitted": False, "stopped": False,
+        })
+        path = f"/patient/resume/{ENCOUNTER_ID}"
+        self.assertEqual(self.browser.get(path, base_url=BASE_URL).status_code, 404)
+        self.database.rpc.return_value.execute.return_value.data = {
+            "owner": PATIENT_ID, "submitted": True, "stopped": False,
+        }
+        self.assertEqual(self.browser.get(path, base_url=BASE_URL).status_code, 404)
+        self.assertEqual(query.eq.return_value.eq.call_args.args, ("encounter_id", ENCOUNTER_ID))
+        self.database.rpc.return_value.execute.return_value.data["submitted"] = False
+        self.assertEqual(self.browser.get(path, base_url=BASE_URL).location, "/screening/resume")
+        with self.browser.session_transaction(base_url=BASE_URL) as state:
+            self.assertEqual(state["encounter_id"], ENCOUNTER_ID)
+
+    def test_intake_requires_an_allowed_sex_answer_without_creating_a_visit(self):
+        self.sign_in()
+        form = self.intake_form()
+        for invalid in ("", "unexpected"):
+            response = self.browser.post(PATIENT_INTAKE, base_url=BASE_URL,
+                                         data={**form, "sex_assigned_at_birth": invalid})
+            self.assertEqual(response.status_code, 400)
+        self.patient_db.rpc.assert_not_called()
 
     def test_missing_schema_fails_closed_and_preserves_form_key_on_retry(self):
         self.sign_in()

@@ -91,12 +91,8 @@ startButton.addEventListener("click", async () => {
         channel.addEventListener("open", () => {
             voiceStatus.textContent = "Microphone connected. Interview active.";
             stopButton.disabled = false;
-            channel.send(JSON.stringify({
-                type: "response.create",
-                response: {instructions: workflow.dataset.resuming === "true"
-                    ? "Continue the previous medical history interview."
-                    : "Begin the medical history interview by asking your first question."}
-            }));
+            // Use the server's encounter-specific instructions and briefing.
+            channel.send(JSON.stringify({type: "response.create"}));
         });
         channel.addEventListener("message", (event) => handleEvent(call, event));
         channel.addEventListener("close", () => {

@@ -59,6 +59,9 @@
     <p class="muted">
         Age: {{ encounter.patient_age | default('Not recorded', true) }}
     </p>
+    {% if not encounter.patient_user_id and encounter.guest_follow_up_email %}
+    <p>Guest follow-up email: {{ encounter.guest_follow_up_email }}</p>
+    {% endif %}
 
     <section class="panel" aria-labelledby="visit-follow-up">
         <h2 id="visit-follow-up">Visit actions</h2>

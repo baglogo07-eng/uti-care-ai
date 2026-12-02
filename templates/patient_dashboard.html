@@ -19,7 +19,6 @@
         <section class="patient-dashboard-welcome">
             <h1>Welcome to U Screen</h1>
             <p>Start a screening or check the status of a previous visit.</p>
-            <p><a href="{{ url_for('patient_resume') }}">Resume Unfinished Screening</a></p>
             <a class="patient-dashboard-start" href="{{ url_for('patient_intake') }}">Start New Screening</a>
         </section>
 
@@ -51,6 +50,9 @@
                             </span>
                         </td>
                         <td class="visit-actions">
+                            {% if encounter.visit_status == 'in_progress' %}
+                            <a href="{{ url_for('patient_resume', encounter_id=encounter.encounter_id) }}">Resume Screening</a>
+                            {% endif %}
                             {% if encounter.visit_status in ('completed', 'screening_stopped') %}
                             <a href="{{ url_for('patient_visit_summary', encounter_id=encounter.encounter_id) }}">
                                 {{ 'Approved summary' if encounter.visit_status == 'completed' else 'Check for an approved summary' }}

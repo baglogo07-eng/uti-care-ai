@@ -16,6 +16,7 @@
         {% if owner %}
         <a class="patient-dashboard-start" href="{{ url_for('patient_dashboard') }}">Return to patient dashboard</a>
         {% else %}
+        <p>Email is the intended follow-up method. This capstone prototype will not send a clinician email or prescription.</p>
         <form method="post" action="{{ url_for('new_guest_screening') }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="screening_id" value="{{ g.workflow.encounter_id }}">
@@ -23,11 +24,19 @@
         </form>
         {% endif %}
         {% else %}
-        <h1>Submit your screening</h1>
+        <h1>{{ 'Submit your screening' if owner else 'Where should we contact you?' }}</h1>
         <p>Your saved responses and interview will be sent for clinician review.</p>
+        {% if not owner %}
+        <p>Your email address will be used for clinician follow-up in this demo. No actual clinician email or prescription will be sent.</p>
+        {% endif %}
         <form id="screening-submission" data-confirmation="{{ url_for('submission') }}" method="post" action="{{ url_for('generate_soap') }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="screening_id" value="{{ g.workflow.encounter_id }}">
+            {% if not owner %}
+            <label for="guest-follow-up-email">Email address</label>
+            <input id="guest-follow-up-email" name="guest_follow_up_email" type="email"
+                   autocomplete="email" maxlength="254" required>
+            {% endif %}
             <button type="submit">Submit Screening</button>
         </form>
         <p id="submission-status" role="status"></p>

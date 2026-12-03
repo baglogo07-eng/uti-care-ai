@@ -241,7 +241,9 @@ class ScreeningProgressTests(AuthTestCase):
         with patch.dict("os.environ", {"OPENAI_API_KEY": "fictional-key"}), \
                 patch.object(self.module, "get_interview_transcript", return_value="USER: Fictional answer"), \
                 patch.object(self.module.requests, "post", return_value=provider) as create:
-            self.assertEqual(self.api("/voice-session").status_code, 200)
+            response = self.api("/voice-session")
+            self.assertEqual(response.status_code, 200)
+            self.assertIsNone(response.json["welcome"])
         realtime = create.call_args.kwargs["json"]["session"]
         self.assertEqual(realtime["model"], "gpt-realtime-mini")
         self.assertEqual(realtime["audio"]["input"]["transcription"]["model"], "gpt-4o-mini-transcribe")
@@ -255,12 +257,20 @@ class ScreeningProgressTests(AuthTestCase):
         with patch.dict("os.environ", {"OPENAI_API_KEY": "fictional-key"}), \
                 patch.object(self.module, "get_interview_transcript") as transcript, \
                 patch.object(self.module.requests, "post", return_value=provider) as create:
-            self.assertEqual(self.api("/voice-session").status_code, 200)
+            response = self.api("/voice-session")
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json["welcome"], {
+                "text": ("Hi! Welcome to U Screen. I'm sorry you're not feeling well today. "
+                         "Let's get your medical history documented so your clinician has the information they need "
+                         "to help you feel better. First, can you tell me a little about what's been going on?"),
+                "audio_url": "/static/audio/interview-welcome.m4a",
+            })
         instructions = create.call_args.kwargs["json"]["session"]["instructions"]
         transcript.assert_not_called()
         self.assertIn('"sex_assigned_at_birth": "Prefer not to answer"', instructions)
         self.assertIn('"urinary_symptoms":', instructions)
         self.assertIn("Do not infer reproductive anatomy", instructions)
+        self.assertIn("Please click Finish Interview and Continue", instructions)
         self.assertNotIn('"first_name"', instructions)
         self.assertIn(b'data-resuming="false"', self.get("/history").data)
 

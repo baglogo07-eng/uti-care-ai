@@ -20,6 +20,7 @@
             <img class="voice-avatar" src="{{ url_for('static', filename='brand/u-screen-icon.png') }}" alt="" width="86" height="86">
             <div class="voice-cues" aria-hidden="true"><span></span><span></span><span></span></div>
             <p id="voice-status" role="status">Microphone inactive</p>
+            <p id="voice-finish-prompt" class="patient-auth-notice" role="status" hidden>When you’re ready, click <strong>Finish Interview and Continue</strong>.</p>
             <div class="voice-controls">
                 <button type="button" id="start-button"><span class="voice-mic" aria-hidden="true"></span>{{ 'Resume Interview' if interview_started else 'Start Interview' }}</button>
                 <button type="button" id="stop-button" disabled>Finish Interview and Continue</button>

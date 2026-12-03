@@ -4,8 +4,8 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Visit review | U Screen</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
     <script src="{{ url_for('static', filename='js/visit_review.js') }}" defer></script>
+    {% include 'brand_head.html' %}
 </head>
 <body class="patient-auth-page">
     {% include 'clinician_nav.html' %}
@@ -22,7 +22,7 @@
             {% if not review.approved_at and (details.safety == 'CONTINUE' or escalated) %}
             <a href="#soap-review">Review AI SOAP draft and edit note</a>
             {% endif %}
-            <p>Recorded safety outcome: <strong>{{ details.safety }}</strong></p>
+            <p class="safety-indicator {% if details.safety == 'EMERGENCY' %}safety-emergency{% elif escalated %}safety-urgent{% endif %}">Recorded safety outcome: <strong>{{ details.safety }}</strong></p>
             {% if escalated %}
             <p>The safety stop stays in place. This visit can only record an escalation decision.</p>
             {% endif %}

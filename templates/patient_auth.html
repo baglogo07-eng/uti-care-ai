@@ -5,15 +5,16 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     {% set title = {'login': 'Patient sign-in', 'register': 'Create a patient account', 'confirm': 'Confirm your email'}[mode] %}
     <title>{{ title }} | U Screen</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    {% include 'brand_head.html' %}
 </head>
 <body class="patient-auth-page">
     <header class="patient-auth-header">
-        <a href="{{ url_for('index') }}">U Screen</a>
+        <a href="{{ url_for('index') }}">{% include 'brand_mark.html' %}</a>
         <a href="{{ url_for('clinician_login') }}">Staff sign-in</a>
     </header>
 
     <main class="patient-auth-card">
+        {% include 'brand_logo.html' %}
         <h1>{{ title }}</h1>
         {% if mode == 'confirm' %}
         <p>If your address is eligible for registration, U Screen will send you a confirmation code. Enter that code below.</p>

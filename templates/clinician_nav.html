@@ -1,6 +1,6 @@
 <header class="clinician-header">
     <nav class="clinician-nav" aria-label="Clinician portal">
-        <a class="clinician-brand" href="{{ url_for('clinician_dashboard') }}">U Screen</a>
+        <a class="clinician-brand" href="{{ url_for('clinician_dashboard') }}">{% include 'brand_mark.html' %}</a>
         <ul>
             {% for endpoint, text, active_endpoints in (
                 ('clinician_dashboard', 'Dashboard', ('clinician_dashboard',)),

@@ -4,9 +4,12 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Approved visit summary | U Screen</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    {% include 'brand_head.html' %}
 </head>
 <body class="patient-auth-page">
+    <header class="patient-auth-header">
+        <a href="{{ url_for('patient_dashboard') }}">{% include 'brand_mark.html' %}</a>
+    </header>
     <main class="patient-dashboard">
         <section class="patient-dashboard-welcome">
             <a href="{{ url_for('patient_dashboard') }}">Back to patient dashboard</a>

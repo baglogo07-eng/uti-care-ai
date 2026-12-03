@@ -4,10 +4,11 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Medical History Interview | U Screen</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
     <script src="{{ url_for('static', filename='js/screening_voice.js') }}" defer></script>
+    {% include 'brand_head.html' %}
 </head>
 <body>
+    {% include 'screening_header.html' %}
     <main class="container" id="voice-workflow" data-csrf="{{ csrf_token() }}"
           data-encounter="{{ g.workflow.encounter_id }}"
           data-submission="{{ url_for('submission') }}"
@@ -15,10 +16,15 @@
         {% set step = 4 %}{% include 'screening_progress.html' %}
         <h1>Medical History Interview</h1>
         <p>Our virtual assistant will ask about your medical history. Use fictional information for this demonstration.</p>
-        <p id="voice-status" role="status">Microphone inactive</p>
-
-        <button type="button" id="start-button">{{ 'Resume Interview' if interview_started else 'Start Interview' }}</button>
-        <button type="button" id="stop-button" disabled>Finish Interview and Continue</button>
+        <section class="voice-console" aria-label="Voice interview controls">
+            <img class="voice-avatar" src="{{ url_for('static', filename='brand/u-screen-icon.png') }}" alt="" width="86" height="86">
+            <div class="voice-cues" aria-hidden="true"><span></span><span></span><span></span></div>
+            <p id="voice-status" role="status">Microphone inactive</p>
+            <div class="voice-controls">
+                <button type="button" id="start-button"><span class="voice-mic" aria-hidden="true"></span>{{ 'Resume Interview' if interview_started else 'Start Interview' }}</button>
+                <button type="button" id="stop-button" disabled>Finish Interview and Continue</button>
+            </div>
+        </section>
 
         {% if interview_started %}
         <a id="review-saved-interview" class="screening-back" href="{{ url_for('submission') }}">Continue with saved interview</a>

@@ -4,11 +4,11 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Patient dashboard | U Screen</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    {% include 'brand_head.html' %}
 </head>
 <body class="patient-auth-page">
     <header class="patient-auth-header">
-        <a href="{{ url_for('patient_dashboard') }}">U Screen</a>
+        <a href="{{ url_for('patient_dashboard') }}">{% include 'brand_mark.html' %}</a>
         <form class="patient-dashboard-logout" method="post" action="{{ url_for('patient_logout') }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <button class="patient-account-link" type="submit">Sign out</button>
@@ -17,7 +17,7 @@
 
     <main class="patient-dashboard">
         <section class="patient-dashboard-welcome">
-            <h1>Welcome to U Screen</h1>
+            <h1>{% if first_name is string and first_name | trim %}Welcome, {{ first_name | trim | truncate(48, true) }}{% else %}Welcome to U Screen{% endif %}</h1>
             <p>Start a screening or check the status of a previous visit.</p>
             <a class="patient-dashboard-start" href="{{ url_for('patient_intake') }}">Start New Screening</a>
         </section>
@@ -34,22 +34,16 @@
                 'awaiting_patient': 'Awaiting patient',
                 'completed': 'Completed'
             } %}
-            <table>
-                <thead>
-                    <tr><th scope="col">Date started (UTC)</th><th scope="col">Status</th>
-                        <th scope="col">Visit details</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for encounter in encounters %}
-                    <tr>
-                        <td><time datetime="{{ encounter.created_at }}">{{ encounter.created_at[:10] }}</time></td>
-                        <td>
+            <ul class="visit-card-grid">
+                {% for encounter in encounters %}
+                <li class="visit-card">
+                    <div class="visit-card-heading">
+                        <h3>Screening <time datetime="{{ encounter.created_at }}">{{ encounter.created_at[:10] }}</time> <small>UTC</small></h3>
                             <span class="patient-visit-status patient-visit-status-{{ encounter.visit_status }}">
                                 {{ statuses.get(encounter.visit_status, 'Unavailable') }}
                             </span>
-                        </td>
-                        <td class="visit-actions">
+                    </div>
+                    <div class="visit-actions">
                             {% if encounter.visit_status == 'in_progress' %}
                             <a href="{{ url_for('patient_resume', encounter_id=encounter.encounter_id) }}">Resume Screening</a>
                             {% endif %}
@@ -68,13 +62,12 @@
                                 {% endif %}
                             </a>
                             {% endif %}
-                        </td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
+                    </div>
+                </li>
+                {% endfor %}
+            </ul>
             {% else %}
-            <p>No screenings to show.</p>
+            <p class="empty-state">No screenings to show.</p>
             {% endif %}
 
             {% if not unavailable and (page > 1 or has_next_page) %}

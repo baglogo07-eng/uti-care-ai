@@ -5,49 +5,11 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>U Screen | Encounter Review</title>
-    <link rel="stylesheet"
-          href="{{ url_for('static', filename='css/style.css') }}">
-    <style>
-        body {
-            background: #f4f7fb;
-            font-family: Arial, sans-serif;
-            color: #243247;
-        }
-        main {
-            max-width: 1000px;
-            margin: 40px auto;
-            padding: 20px;
-        }
-        .panel {
-            background: white;
-            padding: 24px;
-            border-radius: 12px;
-            margin: 20px 0;
-            box-shadow: 0 2px 10px rgba(0,0,0,.05);
-        }
-        .passed { color: #167347; font-weight: bold; }
-        .note-field { margin: 20px 0; }
-        .note-field p, .message p {
-            white-space: pre-wrap;
-            line-height: 1.6;
-        }
-        .symptom {
-            display: flex;
-            justify-content: space-between;
-            padding: 12px 0;
-            border-bottom: 1px solid #e5e7eb;
-        }
-        .message {
-            padding: 14px;
-            border-bottom: 1px solid #e5e7eb;
-        }
-        a { color: #087f8c; }
-        .muted { color: #667085; }
-    </style>
+    {% include 'brand_head.html' %}
 </head>
 <body>
     {% include 'clinician_nav.html' %}
-<main>
+<main class="dashboard">
     <a href="{{ url_for('clinician_patients') }}">
         ← All Patients
     </a>
@@ -119,7 +81,7 @@
                     vomiting, urinary retention, and pelvic pain.
                 </p>
             {% else %}
-                <p>
+                <p class="safety-indicator {% if outcome | upper == 'EMERGENCY' %}safety-emergency{% elif outcome | upper == 'URGENT' %}safety-urgent{% endif %}">
                     Recorded screening outcome:
                     {{ outcome or 'Not recorded' }}
                 </p>

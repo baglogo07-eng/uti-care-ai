@@ -4,10 +4,12 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Visit messages | U Screen</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    {% include 'brand_head.html' %}
 </head>
 <body class="patient-auth-page">
-    {% if side == 'clinician' %}{% include 'clinician_nav.html' %}{% endif %}
+    {% if side == 'clinician' %}{% include 'clinician_nav.html' %}{% else %}<header class="patient-auth-header">
+        <a href="{{ url_for('patient_dashboard') }}">{% include 'brand_mark.html' %}</a>
+    </header>{% endif %}
     <main class="patient-dashboard">
         <section class="patient-dashboard-welcome">
             {% if side == 'clinician' %}
@@ -39,7 +41,7 @@
                     <p class="visit-message-body">{{ message.body }}</p>
                 </li>
                 {% else %}
-                <li>No messages yet.</li>
+                <li class="empty-state">No messages yet.</li>
                 {% endfor %}
             </ol>
             {% if unread_ids %}

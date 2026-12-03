@@ -355,7 +355,7 @@ def prevent_sensitive_caching(response):
     ):
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["Content-Security-Policy"] = (
-            "default-src 'none'; script-src 'self'; style-src 'self'; "
+            "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; "
             "form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
         )
     return response
@@ -607,6 +607,7 @@ def patient_dashboard():
         has_next_page=len(encounters) > PATIENT_PAGE_SIZE,
         page=page,
         unread=unread,
+        first_name=(getattr(patient, "user_metadata", None) or {}).get("first_name"),
     )
 
 

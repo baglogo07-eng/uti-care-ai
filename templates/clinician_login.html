@@ -4,10 +4,11 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Staff sign-in | U Screen</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    {% include 'brand_head.html' %}
 </head>
-<body>
-    <main class="container">
+<body class="patient-auth-page">
+    <main class="patient-auth-card">
+        {% include 'brand_logo.html' %}
         <h1>U Screen staff sign-in</h1>
         {% if request.args.get('password_updated') == '1' %}
         <p role="status">Password updated. Sign in with your new password.</p>

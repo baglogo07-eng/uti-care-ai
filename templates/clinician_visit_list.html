@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>{{ 'Messages' if is_inbox else 'Completed Visits' }} | U Screen</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    {% include 'brand_head.html' %}
 </head>
 <body class="patient-auth-page">
     {% include 'clinician_nav.html' %}
@@ -42,7 +42,7 @@
                 {% endfor %}
             </ul>
             {% else %}
-            <p>{{ 'No assigned conversations to show.' if is_inbox else 'No assigned visits have been completed.' }}</p>
+            <p class="empty-state">{{ 'No assigned conversations to show.' if is_inbox else 'No assigned visits have been completed.' }}</p>
             {% endif %}
             {% if not unavailable and (page > 1 or has_next) %}
             <nav class="patient-dashboard-pages" aria-label="Visit list pages">

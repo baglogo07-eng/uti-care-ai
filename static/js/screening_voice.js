@@ -8,6 +8,7 @@ const headers = {"X-CSRF-Token": workflow.dataset.csrf, "X-Screening-Id": workfl
 let activeCall = null;
 
 function closeCall(call) {
+    delete workflow.dataset.voicePhase;
     call.stream?.getTracks().forEach(track => track.stop());
     call.peer?.close();
     if (call.audio) call.audio.srcObject = null;
@@ -48,6 +49,19 @@ function handleEvent(call, rawEvent) {
     if (activeCall !== call) return;
     const data = JSON.parse(rawEvent.data);
     call.lastEvent = performance.now();
+    if (!stopButton.disabled) {
+        if (data.type === "input_audio_buffer.speech_started") {
+            workflow.dataset.voicePhase = "listening";
+            voiceStatus.textContent = "Listening…";
+        } else if (data.type === "output_audio_buffer.started") {
+            workflow.dataset.voicePhase = "speaking";
+            voiceStatus.textContent = "Voice assistant speaking…";
+        } else if ((data.type === "input_audio_buffer.speech_stopped" && workflow.dataset.voicePhase === "listening") ||
+                   (data.type === "output_audio_buffer.stopped" && workflow.dataset.voicePhase === "speaking")) {
+            delete workflow.dataset.voicePhase;
+            voiceStatus.textContent = "Microphone connected. Interview active.";
+        }
+    }
     if (data.type === "input_audio_buffer.speech_started" || data.type === "input_audio_buffer.committed") {
         if (!call.transcribed.has(data.item_id)) call.awaitingTranscripts.add(data.item_id);
     }
@@ -73,6 +87,7 @@ startButton.addEventListener("click", async () => {
     backLink.hidden = true;
     if (reviewLink) reviewLink.hidden = true;
     voiceStatus.textContent = "Connecting to voice assistant…";
+    workflow.dataset.voicePhase = "connecting";
     try {
         const tokenResponse = await fetch("/voice-session", {method: "POST", headers});
         if (!tokenResponse.ok) throw new Error();
@@ -89,6 +104,7 @@ startButton.addEventListener("click", async () => {
 
         const channel = call.peer.createDataChannel("oai-events");
         channel.addEventListener("open", () => {
+            delete workflow.dataset.voicePhase;
             voiceStatus.textContent = "Microphone connected. Interview active.";
             stopButton.disabled = false;
             // Use the server's encounter-specific instructions and briefing.
@@ -121,6 +137,7 @@ stopButton.addEventListener("click", async () => {
     if (!call) return;
     stopButton.disabled = true;
     voiceStatus.textContent = "Saving the last interview answers…";
+    workflow.dataset.voicePhase = "saving";
     call.stream.getAudioTracks().forEach(track => { track.enabled = false; });
 
     // Send silence while committed turns and transcript saves finish.

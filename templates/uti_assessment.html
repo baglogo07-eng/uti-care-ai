@@ -5,14 +5,14 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>U Screen | Symptom Assessment</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    {% include 'brand_head.html' %}
 </head>
 
 <body>
-    <div class="container">
+    {% include 'screening_header.html' %}
+    <main class="container">
         {% set step = 3 %}{% include 'screening_progress.html' %}
-        <h1 style="color: #087f8c;">U Screen</h1>
-        <p>Virtual Urgent Care Screening</p>
+        <h1>UTI Symptom Assessment</h1>
 
         <div class="screening-intro">
             <h2>Initial Safety Screening Complete</h2>
@@ -31,34 +31,33 @@
             </p>
         </div>
 
-        <h2>UTI Symptom Assessment</h2>
         <p>Please answer the following three questions.</p>
 
         <form action="/uti-symptoms" method="POST">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="screening_id" value="{{ g.workflow.encounter_id }}">
 
-            <div class="question">
-                <p>1. Do you experience pain or burning when urinating?</p>
+            <fieldset class="question">
+                <legend>1. Do you experience pain or burning when urinating?</legend>
                 <label><input type="radio" name="dysuria" value="Yes" {% if answers.get("dysuria") is sameas true %}checked{% endif %} required> Yes</label>
                 <label><input type="radio" name="dysuria" value="No" {% if answers.get("dysuria") is sameas false %}checked{% endif %}> No</label>
-            </div>
+            </fieldset>
 
-            <div class="question">
-                <p>2. Have you recently started urinating more often at night?</p>
+            <fieldset class="question">
+                <legend>2. Have you recently started urinating more often at night?</legend>
                 <label><input type="radio" name="nocturia" value="Yes" {% if answers.get("nocturia") is sameas true %}checked{% endif %} required> Yes</label>
                 <label><input type="radio" name="nocturia" value="No" {% if answers.get("nocturia") is sameas false %}checked{% endif %}> No</label>
-            </div>
+            </fieldset>
 
-            <div class="question">
-                <p>3. Have you noticed cloudy urine?</p>
+            <fieldset class="question">
+                <legend>3. Have you noticed cloudy urine?</legend>
                 <label><input type="radio" name="cloudy_urine" value="Yes" {% if answers.get("cloudy_urine") is sameas true %}checked{% endif %} required> Yes</label>
                 <label><input type="radio" name="cloudy_urine" value="No" {% if answers.get("cloudy_urine") is sameas false %}checked{% endif %}> No</label>
-            </div>
+            </fieldset>
 
             <button type="submit">Continue to Medical History</button>
         <button type="submit" class="screening-back screening-back-button" name="navigation" value="back" formnovalidate>Back to Safety Screening</button>
         </form>
-    </div>
+    </main>
 </body>
 </html>

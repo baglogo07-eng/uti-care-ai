@@ -5,12 +5,32 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Patient Intake | U Screen</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    {% include 'brand_head.html' %}
 </head>
 <body>
-<div class="container">
+    {% include 'screening_header.html' %}
+<main>
+    {% if not editing and not intake_request_id %}
+    <section class="welcome-hero" aria-labelledby="welcome-heading">
+        <div class="welcome-copy">
+            <h1 id="welcome-heading">Welcome to U Screen</h1>
+            <p>Start a guided urinary symptom screening. We’ll ask a few questions and walk you through a voice interview before you submit your screening for review.</p>
+            <div class="welcome-actions">
+                <a class="button" href="#patient-intake">Start Screening</a>
+                {% if not patient_signed_in %}
+                <a class="button button-secondary" href="{{ url_for('patient_login') }}">Sign in</a>
+                <a href="{{ url_for('patient_register') }}">Create an account</a>
+                {% endif %}
+            </div>
+            <p class="muted">You can continue as a guest.</p>
+        </div>
+        <div class="welcome-art">{% include 'brand_logo.html' %}</div>
+    </section>
+    {% endif %}
+    <section class="container" aria-labelledby="patient-intake">
+
     {% set step = 1 %}{% include 'screening_progress.html' %}
-    <h1>Patient Intake</h1>
+    <{% if not editing and not intake_request_id %}h2{% else %}h1{% endif %} id="patient-intake" tabindex="-1">Patient Intake</{% if not editing and not intake_request_id %}h2{% else %}h1{% endif %}>
     <nav class="patient-intake-account" aria-label="Patient account">
         {% if patient_signed_in %}
         <a href="{{ url_for('patient_dashboard') }}">Patient dashboard</a>
@@ -69,6 +89,7 @@
 
         <button type="submit">{{ 'Continue' if intake_request_id or editing else 'Continue as guest' }}</button>
     </form>
-</div>
+    </section>
+</main>
 </body>
 </html>

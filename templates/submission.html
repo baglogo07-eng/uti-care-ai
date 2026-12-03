@@ -4,10 +4,11 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Submission | U Screen</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
     {% if not submitted %}<script src="{{ url_for('static', filename='js/screening_submission.js') }}" defer></script>{% endif %}
+    {% include 'brand_head.html' %}
 </head>
 <body>
+    {% include 'screening_header.html' %}
     <main class="container">
         {% set step = 5 %}{% include 'screening_progress.html' %}
         {% if submitted %}

@@ -38,7 +38,17 @@
                         <span>New</span>
                         {% endif %}
                     </p>
+                    {% if message.approved_decision %}
+                    <h3>Approved visit summary</h3>
+                    {% endif %}
                     <p class="visit-message-body">{{ message.body }}</p>
+                    {% if message.approved_decision %}
+                    <p>{{ {'simulated_prescription': 'Simulated prescription — Non-dispensable',
+                           'no_prescription': 'No prescription recorded',
+                           'escalation': 'Escalation documented'}[message.approved_decision] }}</p>
+                    <a href="{{ url_for('patient_visit_summary' if side == 'patient' else 'clinician_review',
+                                        encounter_id=encounter_id) }}">View approved visit details</a>
+                    {% endif %}
                 </li>
                 {% else %}
                 <li class="empty-state">No messages yet.</li>

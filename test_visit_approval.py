@@ -25,11 +25,14 @@ class VisitApprovalTests(AuthTestCase):
         self.summary = None
         self.calls = []
         self.allowed = True
+        self.save_error = None
 
     def rpc(self, name, params=None):
         self.calls.append((name, params))
         if not self.allowed:
             raise APIError({"code": "42501", "message": "Fictional private database error"})
+        if name == "save_clinician_visit_review" and self.save_error:
+            raise self.save_error
         values = {"clinician_visit_review": self.details, "save_clinician_visit_review": REVISION,
                   "approve_clinician_visit_review": True,
                   "patient_approved_visit": self.summary}
@@ -157,6 +160,35 @@ class VisitApprovalTests(AuthTestCase):
         self.assertIn(b"Fictional approved summary", patient_page)
         for value in prescription.values():
             self.assertIn(value.encode(), patient_page)
+
+    def test_approved_review_shows_portal_delivery_log(self):
+        self.staff_sign_in()
+        self.details["review"] = {"decision": "no_prescription", "patient_summary": "Fictional summary",
+                                  "approved_at": "2026-11-30T14:00:00+00:00",
+                                  "edited_note": {name: "" for name, _ in self.module.REVIEW_NOTE_FIELDS}}
+        self.details["notification"] = {"sent_at": "2026-11-30T14:00:00+00:00", "read_at": None}
+        page = self.browser.get(REVIEW, base_url=BASE_URL).data
+        self.assertIn(b"Patient portal message sent", page)
+        self.assertIn(b"Unread", page)
+        self.assertIn(b"View message in conversation", page)
+
+    def test_save_with_old_designation_rule_preserves_form_and_explains_migration(self):
+        self.staff_sign_in()
+        self.save_error = APIError({
+            "code": "22023",
+            "message": "Only designated fictional encounters support simulated prescriptions",
+            "details": "Private database details",
+        })
+        response = self.post(action="save_review", decision="simulated_prescription",
+                             patient_summary="Fictional edited summary", patient_directions="Demo follow-up",
+                             item="Fictional item", dose="Demo", route="Demo", frequency="Demo",
+                             duration="Demo", quantity="1", refills="0")
+        self.assertEqual(response.status_code, 400)
+        for text in (b"remove_simulation_designation", b"Fictional edited summary", b"Fictional item",
+                     b"Demo follow-up"):
+            self.assertIn(text, response.data)
+        self.assertNotIn(b"Private database details", response.data)
+        self.assertNotIn("approve_clinician_visit_review", [name for name, _ in self.calls])
 
     def test_approved_directions_without_prescription_require_patient_access(self):
         self.assertEqual(self.browser.get(SUMMARY, base_url=BASE_URL).location, "/patient/login")

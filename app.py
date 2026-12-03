@@ -11,7 +11,7 @@ from postgrest.exceptions import APIError
 from openai import OpenAI
 from dotenv import load_dotenv
 from flask import Flask, render_template, request, redirect, url_for, session, jsonify, abort, flash, g
-from werkzeug.exceptions import Forbidden, ServiceUnavailable
+from werkzeug.exceptions import BadRequest, Forbidden, ServiceUnavailable
 from services.safety import evaluate_safety
 load_dotenv()
 supabase_url = os.environ["SUPABASE_URL"]
@@ -1112,6 +1112,10 @@ def visit_rpc(database, name, **params):
         if error.code == "42501":
             abort(403, "This visit action is unavailable for your account.")
         if error.code == "22023":
+            if (name == "save_clinician_visit_review"
+                and error.message == "Only designated fictional encounters support simulated prescriptions"):
+                abort(400, "The database still requires the old fictional-visit designation. "
+                           "Apply the remove_simulation_designation migration, then try saving again.")
             abort(400, "The visit request could not be verified.")
         abort(503, "The visit workspace is temporarily unavailable. Check that the database migration has been applied.")
     except Exception:
@@ -1239,9 +1243,14 @@ def clinician_review(encounter_id):
                         form_review={"edited_note": note, "patient_summary": summary,
                                      "decision": decision, "prescription": prescription,
                                      "patient_directions": directions})
-            visit_rpc(database, "save_clinician_visit_review", **params, p_decision=decision,
-                      p_edited_note=note, p_patient_summary=summary, p_prescription=prescription,
-                      p_patient_directions=directions)
+            try:
+                visit_rpc(database, "save_clinician_visit_review", **params, p_decision=decision,
+                          p_edited_note=note, p_patient_summary=summary, p_prescription=prescription,
+                          p_patient_directions=directions)
+            except BadRequest as error:
+                return render_clinician_review(database, encounter_id, status=400,
+                    error=error.description, form_review={"edited_note": note, "patient_summary": summary,
+                    "decision": decision, "prescription": prescription, "patient_directions": directions})
         elif action == "approve":
             if request.form.get("approved") != "1":
                 abort(400, "Explicit approval is required.")

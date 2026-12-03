@@ -33,6 +33,13 @@
             <h2>{{ 'Approved visit decision' if review.approved_at else 'Review the saved decision' }}</h2>
             <p><strong>{{ labels[review.decision] }}</strong></p>
             {% if review.approved_at %}<p>Approved at <time datetime="{{ review.approved_at }}">{{ review.approved_at }}</time></p>{% endif %}
+            {% if details.notification %}
+            <p>Patient portal message sent <time datetime="{{ details.notification.sent_at }}">{{ details.notification.sent_at }}</time>.
+                {% if details.notification.read_at %}Read <time datetime="{{ details.notification.read_at }}">{{ details.notification.read_at }}</time>.
+                {% else %}Unread.{% endif %}
+            </p>
+            <p><a href="{{ url_for('clinician_messages', encounter_id=encounter_id) }}">View message in conversation</a></p>
+            {% endif %}
             <h3>Patient-facing summary</h3>
             <p class="visit-message-body">{{ review.patient_summary }}</p>
             {% if review.patient_directions %}
@@ -51,7 +58,7 @@
             </details>
             {% if not review.approved_at and incomplete_prescription %}
             <p role="alert">Complete the missing prescription fields and save again before signing.</p>
-            {% elif not review.approved_at %}
+            {% elif not review.approved_at and not error %}
             <form method="post" action="{{ review_url }}">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="revision_id" value="{{ review.revision_id }}">

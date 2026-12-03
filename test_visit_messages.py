@@ -26,6 +26,7 @@ class VisitMessageTests(AuthTestCase):
         self.status = "submitted"
         self.rpc_calls = []
         self.unread_count = 1
+        self.approved_decision = None
 
     def rpc(self, name, params=None):
         self.rpc_calls.append((name, params))
@@ -38,6 +39,7 @@ class VisitMessageTests(AuthTestCase):
                 "messages": [{
                     "message_id": MESSAGE_ID, "sender_role": "clinician", "body": "Fictional follow-up",
                     "created_at": "2026-11-30T14:01:00+00:00", "recipient_read_at": None,
+                    "approved_decision": self.approved_decision,
                 }],
             },
             "send_visit_message": MESSAGE_ID,
@@ -77,6 +79,19 @@ class VisitMessageTests(AuthTestCase):
         self.assertEqual(self.rpc_calls[-1], ("visit_message_thread", {
             "p_encounter_id": ENCOUNTER_ID, "p_side": "patient", "p_before": None,
         }))
+
+    def test_approved_visit_message_shows_decision_and_links_to_private_summary(self):
+        self.patient_sign_in()
+        self.status = "completed"
+        for decision, notice in (("simulated_prescription", b"Non-dispensable"),
+                                 ("no_prescription", b"No prescription recorded"),
+                                 ("escalation", b"Escalation documented")):
+            with self.subTest(decision=decision):
+                self.approved_decision = decision
+                page = self.browser.get(THREAD, base_url=BASE_URL)
+                self.assertIn(b"Approved visit summary", page.data)
+                self.assertIn(notice, page.data)
+                self.assertIn(f'/patient/encounter/{ENCOUNTER_ID}/summary'.encode(), page.data)
 
     def test_assigned_clinician_can_post_and_sender_cannot_be_spoofed(self):
         self.staff_sign_in()

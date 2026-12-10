@@ -1,3 +1,5 @@
+"""Print a fictional example of the emergency outcome taking precedence over urgent flags."""
+
 from services.safety import evaluate_safety
 
 # Fictional patient reporting fever and flank pain.

@@ -1,3 +1,6 @@
+-- Collect guest email during the submission claim. Patient column grants exclude this
+-- staff-only contact field.
+
 begin;
 
 -- The existing column-level patient grants intentionally exclude this field.

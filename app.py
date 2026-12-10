@@ -1,3 +1,5 @@
+"""Flask entry point for U Screen’s screening, patient portal, and clinician workspace."""
+
 import json
 import os
 import re
@@ -13,6 +15,7 @@ from dotenv import load_dotenv
 from flask import Flask, render_template, request, redirect, url_for, session, jsonify, abort, flash, g
 from werkzeug.exceptions import BadRequest, Forbidden, ServiceUnavailable
 from services.safety import evaluate_safety
+# Load local configuration before constructing the server-side service clients.
 load_dotenv()
 supabase_url = os.environ["SUPABASE_URL"]
 supabase_key = os.environ["SUPABASE_KEY"]
@@ -303,13 +306,20 @@ RECOVERY_URL = os.environ.get(
 )
 
 
+# Request guards shared by browser forms and workflow API calls
+
 @app.context_processor
 def form_security():
+    """Expose a template helper that lazily creates or reuses the current session’s CSRF token."""
     return {"csrf_token": lambda: session.setdefault("csrf_token", secrets.token_urlsafe(32))}
 
 
 @app.before_request
 def require_clinician_access():
+    """Gate private clinician routes using the staff cookie and verified Supabase role.
+
+    Redirect missing or invalid sessions to sign-in, reject non-staff users, and expose authorized staff on Flask g.
+    """
     if request.endpoint in PUBLIC_CLINICIAN_ENDPOINTS:
         return
     if request.path != "/clinician" and not request.path.startswith("/clinician/"):
@@ -334,6 +344,10 @@ def require_clinician_access():
 
 @app.before_request
 def check_csrf():
+    """Reject POSTs whose header or form token differs from the current Flask session token.
+
+    A stale clinician sign-in receives a fresh form; successful checks let Flask continue routing.
+    """
     if request.method != "POST":
         return
 
@@ -350,6 +364,7 @@ def check_csrf():
 
 @app.after_request
 def prevent_sensitive_caching(response):
+    """Return response with no-store on dynamic pages and tighter browser headers on listed auth routes."""
     if not request.path.startswith("/static/"):
         response.headers["Cache-Control"] = "no-store"
     if request.endpoint in (
@@ -366,6 +381,7 @@ def prevent_sensitive_caching(response):
 
 
 def create_auth_client(auth_key):
+    """Return a fresh Supabase Auth client for auth_key, with persistence and auto-refresh disabled."""
     return create_client(
         supabase_url,
         auth_key,
@@ -374,6 +390,7 @@ def create_auth_client(auth_key):
 
 
 def is_patient_user(user):
+    """Return whether a Supabase user has confirmed email and a trusted patient-compatible role."""
     return bool(
         user and user.email_confirmed_at
         and (user.app_metadata or {}).get("role") in (None, "patient")
@@ -381,6 +398,7 @@ def is_patient_user(user):
 
 
 def current_patient():
+    """Verify the patient cookie with Supabase and return the eligible user, or None on failure."""
     token = request.cookies.get(PATIENT_COOKIE)
     auth_key = os.environ.get("SUPABASE_AUTH_KEY")
     if not token or not auth_key:
@@ -394,11 +412,13 @@ def current_patient():
 
 
 def patient_database():
+    """Return a PostgREST client scoped to the access token in the patient cookie."""
     return user_database(request.cookies[PATIENT_COOKIE])
 
 
 def user_database(access_token):
     # Use the verified caller's token, without the shared elevated database key.
+    """Return a request-local PostgREST client running as access_token so database grants and RLS apply."""
     database = create_client(
         supabase_url,
         os.environ["SUPABASE_AUTH_KEY"],
@@ -410,6 +430,10 @@ def user_database(access_token):
 
 @app.before_request
 def require_patient_workflow_owner():
+    """Bind configured screening routes to the active encounter in the signed session.
+
+    Verify authenticated ownership and POST encounter IDs, load database progress onto g, and prevent stopped or submitted visits from reentering routine steps.
+    """
     if request.endpoint not in PATIENT_WORKFLOW_ENDPOINTS:
         return
 
@@ -450,8 +474,14 @@ def require_patient_workflow_owner():
         return redirect(url_for("submission"), code=303)
 
 
+# Patient authentication, dashboard, and encounter ownership
+
 @app.route("/patient/register", methods=["GET", "POST"])
 def patient_register():
+    """Render registration or submit validated email and password to Supabase.
+
+    Redirect to confirmation without accepting a caller-supplied role or revealing an existing account.
+    """
     if request.method == "GET":
         return render_template("patient_auth.html", mode="register")
 
@@ -487,6 +517,7 @@ def patient_register():
 
 @app.route("/patient/confirm", methods=["GET", "POST"])
 def patient_confirm():
+    """Render the code form or verify a submitted email/code pair with Supabase, then redirect to sign-in."""
     if request.method == "GET":
         return render_template("patient_auth.html", mode="confirm")
 
@@ -516,6 +547,10 @@ def patient_confirm():
 
 @app.route("/patient/login", methods=["GET", "POST"])
 def patient_login():
+    """Render patient sign-in or authenticate the submitted credentials with Supabase.
+
+    Set the separate patient cookie only for confirmed patient accounts; clear incompatible workflow state and redirect to the dashboard.
+    """
     if request.method == "GET":
         return render_template("patient_auth.html", mode="login")
 
@@ -549,6 +584,7 @@ def patient_login():
 
 @app.post("/patient/logout")
 def patient_logout():
+    """Attempt to revoke the current patient token, then clear local patient state and return home."""
     token = request.cookies.get(PATIENT_COOKIE)
     auth_key = os.environ.get("SUPABASE_AUTH_KEY")
     if token and auth_key:
@@ -562,6 +598,7 @@ def patient_logout():
 
 
 def clear_patient_session(response):
+    """Return response with the patient cookie removed and patient workflow state or CSRF token cleared."""
     if session.get("patient_encounter_owner"):
         session.clear()
     else:
@@ -574,6 +611,7 @@ def clear_patient_session(response):
 
 @app.get("/patient/dashboard")
 def patient_dashboard():
+    """Render an owned, paginated encounter list and optional unread counts using the verified patient token."""
     patient = current_patient()
     if not patient:
         return redirect(url_for("patient_login"))
@@ -617,6 +655,7 @@ def patient_dashboard():
 
 @app.get("/patient/resume/<uuid:encounter_id>")
 def patient_resume(encounter_id):
+    """Verify encounter_id is unfinished and owned by the signed-in patient, then activate and redirect to the saved workflow."""
     patient = current_patient()
     if not patient:
         return redirect(url_for("patient_login"))
@@ -645,6 +684,10 @@ def patient_resume(encounter_id):
 
 @app.route("/patient/intake", methods=["GET", "POST"])
 def patient_intake():
+    """Render a fresh patient form on GET or create a visit from the validated POST.
+
+    Use a session-bound request ID for safe retries and redirect to the appropriate saved step.
+    """
     patient = current_patient()
     if not patient:
         return redirect(url_for("patient_login"))
@@ -681,8 +724,14 @@ def patient_intake():
     return redirect(url_for("questionnaire"), code=303)
 
 
+# Staff authentication and account-specific recovery
+
 @app.route("/clinician/login", methods=["GET", "POST"])
 def clinician_login():
+    """Render staff sign-in or verify credentials and trusted staff role with Supabase.
+
+    Rotate the CSRF token and set the clinician-scoped cookie on success.
+    """
     if request.method == "GET":
         return render_template("clinician_login.html")
 
@@ -722,15 +771,21 @@ def clinician_login():
 
 @app.route("/clinician/forgot-password", methods=["GET", "POST"])
 def clinician_forgot_password():
+    """Serve the shared recovery request flow using the staff account and callback settings."""
     return request_password_recovery("clinician", RECOVERY_URL)
 
 
 @app.route("/patient/forgot-password", methods=["GET", "POST"])
 def patient_forgot_password():
+    """Serve the shared recovery request flow using the patient account and callback settings."""
     return request_password_recovery("patient", PATIENT_RECOVERY_URL)
 
 
 def request_password_recovery(account, redirect_to):
+    """Render the request form for account or ask Supabase to send a reset link to redirect_to.
+
+    Return a generic confirmation regardless of the provider response to avoid revealing account existence.
+    """
     if request.method == "GET":
         return render_template("password_recovery.html", account=account, mode="request")
 
@@ -754,6 +809,7 @@ def request_password_recovery(account, redirect_to):
 
 @app.route("/clinician/reset-password", methods=["GET", "POST"])
 def clinician_reset_password():
+    """Run staff recovery, then clear the clinician cookie and redirect to sign-in on success."""
     error = update_recovered_password(
         "clinician", lambda user: user and (user.app_metadata or {}).get("role") in STAFF_ROLES
     )
@@ -771,6 +827,7 @@ def clinician_reset_password():
 
 @app.route("/patient/reset-password", methods=["GET", "POST"])
 def patient_reset_password():
+    """Run patient recovery, then clear the patient session and redirect to sign-in on success."""
     error = update_recovered_password("patient", is_patient_user)
     if error is not None:
         return error
@@ -781,6 +838,10 @@ def patient_reset_password():
 
 
 def update_recovered_password(account, is_allowed_user):
+    """Render or process the reset form for account using is_allowed_user as the role check.
+
+    Validate matching passwords before exchanging the recovery hash, change the password through the temporary Supabase session, and revoke that session after use. Return a form response on GET or failure, and None on success.
+    """
     if request.method == "GET":
         return render_template("password_recovery.html", account=account, mode="reset")
 
@@ -829,6 +890,7 @@ def update_recovered_password(account, is_allowed_user):
 
 @app.post("/clinician/logout")
 def clinician_logout():
+    """Clear the clinician cookie and rotate the shared form token, then redirect to staff sign-in."""
     session.pop("csrf_token", None)
     response = redirect(url_for("clinician_login"))
     response.delete_cookie(
@@ -838,7 +900,10 @@ def clinician_logout():
     return response
 
 
+# Transcript assembly and idempotent SOAP draft submission
+
 def get_interview_transcript(encounter_id):
+    """Read encounter_id’s saved messages from Supabase in time order and return role-labeled text."""
     result = (
         supabase.table('interview_messages')
         .select('role, content, created_at')
@@ -857,6 +922,10 @@ def get_interview_transcript(encounter_id):
     return transcript
 
 def generate_soap_note(transcript):
+    """Send a nonempty transcript to OpenAI and return a structured draft.
+
+    Validate required string fields and raise on unusable output; approval and persistence belong to the caller.
+    """
     if not transcript.strip():
         raise ValueError("Cannot generate a SOAP note from an empty transcript.")
 
@@ -947,6 +1016,10 @@ and management."
 
 @app.post("/generate-soap")
 def generate_soap():
+    """Submit the active screening and return its JSON result.
+
+    Require guest contact where applicable, claim the encounter before calling OpenAI, and finalize only under that claim. Release the claim on recoverable failure so the patient can retry.
+    """
     encounter_id = g.workflow["encounter_id"]
     if g.workflow["submitted"]:
         return jsonify({"saved": True})
@@ -985,6 +1058,7 @@ def generate_soap():
 
 
 def valid_guest_email(email):
+    """Return whether email matches the application’s bounded ASCII contact-address format."""
     if not email.isascii() or len(email) > 254 or email.count("@") != 1:
         return False
     local, domain = email.split("@")
@@ -994,8 +1068,11 @@ def valid_guest_email(email):
                 and re.fullmatch(rf"{label}(?:\.{label})+", domain))
 
 
+# Clinician workspace and patient-facing approved visit details
+
 @app.route('/clinician')
 def clinician_dashboard():
+    """Render staff metrics and recent encounter links using the server-side database client."""
     encounters_result = (
         supabase.table("encounters")
         .select("*")
@@ -1029,6 +1106,7 @@ def clinician_dashboard():
 
 @app.route('/clinician/patients')
 def clinician_patients():
+    """Render the clinician-facing patient and encounter list after the staff request gate."""
     encounters_result = (
         supabase.table("encounters")
         .select("*")
@@ -1047,6 +1125,10 @@ def clinician_patients():
 @app.route('/clinician/encounter/<encounter_id>')
 def clinician_encounter(encounter_id):
     # Retrieve data for the selected encounter.
+    """Load encounter_id’s intake, screening, draft note, and transcript for staff review.
+
+    The staff role gate protects this read; assignment is checked separately for visit actions.
+    """
     encounter_result = (
         supabase.table("encounters")
         .select("*")
@@ -1110,6 +1192,10 @@ def clinician_encounter(encounter_id):
 
 
 def visit_rpc(database, name, **params):
+    """Call a named visit RPC using database and keyword params, and return its payload.
+
+    Translate provider errors to safe HTTP responses without exposing private provider details.
+    """
     try:
         return database.rpc(name, params).execute().data
     except APIError as error:
@@ -1128,15 +1214,18 @@ def visit_rpc(database, name, **params):
 
 @app.get("/clinician/messages")
 def clinician_inbox():
+    """Render the assigned clinician’s paginated messaging inbox."""
     return clinician_visit_list("clinician_message_inbox", is_inbox=True)
 
 
 @app.get("/clinician/completed")
 def clinician_completed_visits():
+    """Render the assigned clinician’s paginated list of approved completed visits."""
     return clinician_visit_list("clinician_completed_visits", is_inbox=False)
 
 
 def clinician_visit_list(function, *, is_inbox):
+    """Render an inbox or completion list, calling function with bounded pagination as the verified staff user."""
     page = request.args.get("page", default=1, type=int)
     if page < 1 or page > 10000:
         abort(404)
@@ -1155,17 +1244,23 @@ def clinician_visit_list(function, *, is_inbox):
 
 @app.route("/clinician/encounter/<uuid:encounter_id>/messages", methods=["GET", "POST"])
 def clinician_messages(encounter_id):
+    """Read or update the encounter_id message thread using the verified clinician token."""
     return visit_messages(user_database(request.cookies[STAFF_COOKIE]), encounter_id, "clinician")
 
 
 @app.route("/patient/encounter/<uuid:encounter_id>/messages", methods=["GET", "POST"])
 def patient_messages(encounter_id):
+    """Require a verified patient and read or update encounter_id’s authorized patient thread."""
     if not current_patient():
         return redirect(url_for("patient_login"))
     return visit_messages(patient_database(), encounter_id, "patient")
 
 
 def visit_messages(database, encounter_id, side):
+    """Render or mutate an encounter_id thread for side using database.
+
+    Validate action inputs, use bounded cursor pagination, and return a redirect after sending or marking messages read. The RPC checks assignment or patient ownership.
+    """
     params = {"p_encounter_id": str(encounter_id), "p_side": side}
     thread_url = url_for(f"{side}_messages", encounter_id=encounter_id)
     if request.method == "POST":
@@ -1203,6 +1298,7 @@ def visit_messages(database, encounter_id, side):
 
 
 def visit_uuid(value):
+    """Return value as a canonical UUID string or reject the request when invalid."""
     try:
         return str(UUID(value or ""))
     except ValueError:
@@ -1211,6 +1307,7 @@ def visit_uuid(value):
 
 @app.post("/clinician/encounter/<uuid:encounter_id>/assignment")
 def clinician_assignment(encounter_id):
+    """Assign encounter_id to a verified staff account through the admin-only RPC, then redirect."""
     if g.staff_user.app_metadata.get("role") != "admin":
         abort(403)
     target = str(g.staff_user.id) if request.form.get("assign_to_me") == "1" else visit_uuid(request.form.get("clinician_uid"))
@@ -1223,6 +1320,10 @@ def clinician_assignment(encounter_id):
 
 @app.route("/clinician/encounter/<uuid:encounter_id>/review", methods=["GET", "POST"])
 def clinician_review(encounter_id):
+    """Render, save, or approve the assigned provider’s encounter review.
+
+    Validate submitted fields and require explicit approval of the saved revision. Database RPCs enforce assignment and safety, then record approval and portal delivery.
+    """
     database = user_database(request.cookies[STAFF_COOKIE])
     params = {"p_encounter_id": str(encounter_id)}
     if request.method == "POST":
@@ -1269,6 +1370,7 @@ def clinician_review(encounter_id):
 
 
 def valid_prescription(fields):
+    """Return whether fields contain the required simulated prescription values and valid quantity and refill counts."""
     return (
         all(1 <= len(fields.get(field, "")) <= 1000 for field, _ in PRESCRIPTION_FIELDS)
         and re.fullmatch(r"[0-9]{1,6}", fields["quantity"]) is not None and int(fields["quantity"]) > 0
@@ -1277,6 +1379,10 @@ def valid_prescription(fields):
 
 
 def render_clinician_review(database, encounter_id, *, status=200, error=None, form_review=None):
+    """Render encounter_id with review data read through database.
+
+    Use status, error, and form_review to redisplay unsuccessful edits. Prefill from the AI draft where applicable and withhold signing when the saved prescription is incomplete.
+    """
     try:
         details = visit_rpc(database, "clinician_visit_review", p_encounter_id=str(encounter_id))
     except Forbidden:
@@ -1301,6 +1407,7 @@ def render_clinician_review(database, encounter_id, *, status=200, error=None, f
 
 @app.get("/patient/encounter/<uuid:encounter_id>/summary")
 def patient_visit_summary(encounter_id):
+    """Render only the authenticated owner’s approved summary for encounter_id, or return not found."""
     if not current_patient():
         return redirect(url_for("patient_login"))
     summary = visit_rpc(patient_database(), "patient_approved_visit", p_encounter_id=str(encounter_id))
@@ -1309,11 +1416,15 @@ def patient_visit_summary(encounter_id):
     return render_template("patient_visit_summary.html", visit=summary, prescription_fields=PRESCRIPTION_FIELDS)
 
 
+# Screening workflow routing and durable progress
+
 def workflow_rpc(function, encounter_id, **params):
+    """Call the service-only screening function for encounter_id with params and return its database payload."""
     return supabase.rpc(function, {"p_encounter_id": encounter_id, **params}).execute().data
 
 
 def activate_workflow(encounter_id, owner=None):
+    """Bind encounter_id and optional owner to the signed Flask session and clear prior encounter state."""
     session["encounter_id"] = encounter_id
     if owner:
         session["patient_encounter_owner"] = owner
@@ -1324,6 +1435,7 @@ def activate_workflow(encounter_id, owner=None):
 
 
 def save_workflow_step(step, data):
+    """Return the workflow RPC result after persisting step and data for the active encounter."""
     try:
         return workflow_rpc("save_screening_step", g.workflow["encounter_id"], p_step=step, p_data=data)
     except Exception:
@@ -1331,6 +1443,7 @@ def save_workflow_step(step, data):
 
 
 def safety_cleared():
+    """Return whether the current active workflow’s recorded safety outcome permits routine screening."""
     return (
         (g.workflow["safety"] or {}).get("status") == "CONTINUE"
         and "draft_safety" not in g.workflow["drafts"]
@@ -1338,14 +1451,17 @@ def safety_cleared():
 
 
 def symptoms_complete():
+    """Return a truthy value only when stored symptoms exist and no replacement draft is pending."""
     return g.workflow["symptoms"] and "draft_symptoms" not in g.workflow["drafts"]
 
 
 def screening_answers(fields):
+    """Read only the named fields from the submitted screening form and return the answer mapping."""
     return {field: request.form.get(field) for field in fields}
 
 
 def save_answer_draft(step, answers, previous):
+    """Persist valid submitted answers as a draft for step, then redirect to the previous endpoint."""
     draft = {field: answer == "Yes" for field, answer in answers.items() if answer in ("Yes", "No")}
     if save_workflow_step(step, draft):
         return redirect(url_for(previous), code=303)
@@ -1354,6 +1470,7 @@ def save_answer_draft(step, answers, previous):
 
 @app.get("/")
 def index():
+    """Render public intake with a new guest form ID and an optional link to resume the existing guest visit."""
     session["guest_intake_id"] = str(uuid4())
     return render_template(
         "intake.html", patient_signed_in=current_patient() is not None,
@@ -1363,6 +1480,7 @@ def index():
 
 
 def read_intake():
+    """Validate and return demographic fields from the intake form, or reject invalid input before writing a visit."""
     first_name = request.form.get("first_name", "").strip()
     last_name = request.form.get("last_name", "").strip()
     age = request.form.get("age", "").strip()
@@ -1381,6 +1499,7 @@ def read_intake():
 
 @app.post("/submit")
 def submit():
+    """Create or reuse the guest encounter for the current signed form ID and redirect to its screening step."""
     intake = read_intake()
     request_id = session.get("guest_intake_id")
     if not request_id or request.form.get("guest_intake_id") != request_id:
@@ -1399,6 +1518,7 @@ def submit():
 
 @app.get("/screening/resume")
 def resume_screening():
+    """Redirect the active visitor to the next step inferred from durable screening progress."""
     if not safety_cleared():
         return redirect(url_for("questionnaire"), code=303)
     if not symptoms_complete():
@@ -1408,6 +1528,7 @@ def resume_screening():
 
 @app.route("/screening/intake", methods=["GET", "POST"])
 def workflow_intake():
+    """Display or update the active encounter’s intake before returning to safety screening."""
     if request.method == "GET":
         return render_template("intake.html", editing=True,
                                patient_signed_in=bool(g.workflow["owner"]), **g.workflow["intake"])
@@ -1418,12 +1539,17 @@ def workflow_intake():
 
 @app.get("/questionnaire")
 def questionnaire():
+    """Render the safety questionnaire with answers from the active workflow."""
     answers = g.workflow["drafts"].get("draft_safety", g.workflow["safety"]) or {}
     return render_template("questionnaire.html", answers=answers)
 
 
 @app.post("/screening")
 def screening():
+    """Save the submitted safety answers and evaluate the complete form when moving forward.
+
+    Back navigation saves a draft; a recorded urgent or emergency result routes the patient to the safety stop.
+    """
     answers = screening_answers(SAFETY_FIELDS)
     if request.form.get("navigation") == "back":
         return save_answer_draft("draft_safety", answers, "workflow_intake")
@@ -1439,6 +1565,7 @@ def screening():
 
 @app.get("/screening/stopped")
 def screening_stopped():
+    """Render the recorded escalation instructions for an active stopped screening."""
     if not g.workflow["stopped"]:
         return redirect(url_for("resume_screening"), code=303)
     return render_template("safety_result.html", safety=g.workflow["safety"])
@@ -1446,6 +1573,7 @@ def screening_stopped():
 
 @app.get("/uti-assessment")
 def uti_assessment():
+    """Render urinary symptom questions and saved answers after the safety gate allows continuation."""
     if not safety_cleared():
         return redirect(url_for("questionnaire"), code=303)
     answers = g.workflow["drafts"].get("draft_symptoms", g.workflow["symptoms"]) or {}
@@ -1454,6 +1582,7 @@ def uti_assessment():
 
 @app.post("/uti-symptoms")
 def uti_symptoms():
+    """Save a symptom draft on back navigation or validate and persist all answers before opening the interview."""
     if not safety_cleared():
         return redirect(url_for("questionnaire"), code=303)
     answers = screening_answers(SYMPTOM_FIELDS)
@@ -1468,6 +1597,7 @@ def uti_symptoms():
 
 @app.get("/history")
 def history():
+    """Render the interview controls after safety and symptom gates, including whether saved answers exist."""
     if not safety_cleared() or not symptoms_complete():
         return redirect(url_for("resume_screening"), code=303)
     return render_template("history.html", interview_started=g.workflow["interview_started"])
@@ -1475,6 +1605,7 @@ def history():
 
 @app.get("/submission")
 def submission():
+    """Render confirmation for a submitted visit or the final review form after a patient interview answer exists."""
     if not g.workflow["submitted"] and (
         not safety_cleared() or not symptoms_complete() or not g.workflow["interview_started"]
     ):
@@ -1484,6 +1615,7 @@ def submission():
 
 @app.post("/screening/new")
 def new_guest_screening():
+    """Clear the completed guest workflow binding and redirect to a new intake form."""
     if g.workflow["owner"] or not g.workflow["submitted"]:
         abort(409)
     session.pop("encounter_id", None)
@@ -1491,8 +1623,14 @@ def new_guest_screening():
     return redirect(url_for("index"), code=303)
 
 
+# OpenAI interview endpoints and transcript persistence
+
 @app.post("/chat")
 def chat():
+    """Send a validated text turn and authorized transcript context to OpenAI.
+
+    Persist the user and assistant turns through workflow RPCs and return the reply and completion flag in JSON.
+    """
     if not safety_cleared() or not symptoms_complete():
         return jsonify({"error": "Complete the safety and symptom screening first."}), 403
 
@@ -1542,6 +1680,10 @@ def chat():
 
 @app.post("/voice-session")
 def voice_session():
+    """Create a scoped OpenAI Realtime credential after verifying screening prerequisites.
+
+    Build instructions from stored intake and screening data, include recent transcript context on resume, and return prepared greeting metadata only for new interviews.
+    """
     if not safety_cleared() or not symptoms_complete():
         return jsonify({"error": "Complete the safety and symptom screening first."}), 403
 
@@ -1617,6 +1759,10 @@ def voice_session():
         }), 503
 @app.post("/save-voice-message")
 def save_voice_message():
+    """Validate and persist a browser transcript event for the active encounter.
+
+    Accept only supported roles and bounded content and delegate event deduplication to the workflow RPC.
+    """
     if not safety_cleared() or not symptoms_complete():
         return jsonify({"error": "Complete the safety and symptom screening first."}), 403
 

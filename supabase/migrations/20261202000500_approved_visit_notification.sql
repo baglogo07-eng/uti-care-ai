@@ -1,3 +1,6 @@
+-- Write portal notification and audit metadata atomically on approval for owned visits.
+-- Ordinary threads still close afterward.
+
 begin;
 
 -- Only the approval RPC can populate this marker. Ordinary message sends retain NULL.

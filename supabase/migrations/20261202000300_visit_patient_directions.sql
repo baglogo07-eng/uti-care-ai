@@ -1,3 +1,6 @@
+-- Store patient directions separately from prescriptions. Replace the review-save
+-- signature and extend the owner-only summary.
+
 begin;
 
 alter table u_screen_private.visit_reviews

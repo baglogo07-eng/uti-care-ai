@@ -1,3 +1,6 @@
+-- Remove fictional designation as a prerequisite while retaining the recorded safety-
+-- outcome gate.
+
 begin;
 
 create or replace function u_screen_private.check_visit_decision(p_encounter_id uuid, p_decision text)

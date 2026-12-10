@@ -1,3 +1,6 @@
+-- Introduce revision-bound approval, escalation checks, patient-safe summaries, and thread
+-- closure. Later migrations replace parts of this workflow.
+
 begin;
 
 alter table public.encounters drop constraint encounters_visit_status_check;

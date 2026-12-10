@@ -18,6 +18,7 @@ ASSIGN = f"/clinician/encounter/{ENCOUNTER_ID}/assignment"
 
 class VisitMessageTests(AuthTestCase):
     def setUp(self):
+        """Prepare the Flask test client and mock provider state needed by this group of tests."""
         super().setUp()
         self.user_db = Mock(auth=self.password_auth)
         self.module.create_client.return_value = self.user_db
@@ -29,6 +30,7 @@ class VisitMessageTests(AuthTestCase):
         self.approved_decision = None
 
     def rpc(self, name, params=None):
+        """Dispatch the named mocked RPC to fictional test data and capture calls for assertions."""
         self.rpc_calls.append((name, params))
         if not self.allowed:
             raise APIError({"code": "42501", "message": "fictional provider details"})
@@ -50,26 +52,31 @@ class VisitMessageTests(AuthTestCase):
         return Mock(execute=Mock(return_value=SimpleNamespace(data=values[name])))
 
     def patient_sign_in(self):
+        """Install a fictional patient token and configure its verified identity in the mock."""
         self.password_auth.get_user.return_value = SimpleNamespace(user=SimpleNamespace(
             id=PATIENT_ID, email_confirmed_at="confirmed", app_metadata={},
         ))
         self.browser.set_cookie(self.module.PATIENT_COOKIE, "fictional-patient-token")
 
     def staff_sign_in(self, role="clinician"):
+        """Install a fictional staff token and configure its verified role in the mock."""
         self.database.auth.get_user.return_value = SimpleNamespace(user=SimpleNamespace(
             id=STAFF_ID, app_metadata={"role": role},
         ))
         self.browser.set_cookie(self.module.STAFF_COOKIE, "fictional-staff-token", path="/clinician")
 
     def post(self, path, **data):
+        """Submit supplied fields through the fixture’s form endpoint with a valid CSRF token."""
         return self.browser.post(path, base_url=BASE_URL, data={"csrf_token": self.csrf_token("/"), **data})
 
     def test_guests_are_redirected_from_threads(self):
+        """Verify that guests are redirected from threads."""
         self.assertEqual(self.browser.get(THREAD, base_url=BASE_URL).location, "/patient/login")
         self.assertEqual(self.browser.get(STAFF_THREAD, base_url=BASE_URL).location, "/clinician/login")
         self.user_db.rpc.assert_not_called()
 
     def test_patient_thread_renders_message_status_and_uses_signed_in_token(self):
+        """Verify that patient thread renders message status and uses signed in token."""
         self.patient_sign_in()
         response = self.browser.get(THREAD, base_url=BASE_URL)
         self.assertEqual(response.status_code, 200)
@@ -81,6 +88,7 @@ class VisitMessageTests(AuthTestCase):
         }))
 
     def test_approved_visit_message_shows_decision_and_links_to_private_summary(self):
+        """Verify that approved visit message shows decision and links to private summary."""
         self.patient_sign_in()
         self.status = "completed"
         for decision, notice in (("simulated_prescription", b"Non-dispensable"),
@@ -94,6 +102,7 @@ class VisitMessageTests(AuthTestCase):
                 self.assertIn(f'/patient/encounter/{ENCOUNTER_ID}/summary'.encode(), page.data)
 
     def test_assigned_clinician_can_post_and_sender_cannot_be_spoofed(self):
+        """Verify that assigned clinician can post and sender cannot be spoofed."""
         self.staff_sign_in()
         response = self.post(STAFF_THREAD, action="send", body="Fictional follow-up", client_message_id=MESSAGE_ID,
                              sender_role="patient", sender_user_id=PATIENT_ID)
@@ -105,6 +114,7 @@ class VisitMessageTests(AuthTestCase):
         self.user_db.postgrest.auth.assert_called_once_with("fictional-staff-token")
 
     def test_cross_patient_and_unassigned_staff_denials_hide_provider_details(self):
+        """Verify that cross patient and unassigned staff denials hide provider details."""
         self.allowed = False
         self.patient_sign_in()
         self.staff_sign_in()
@@ -117,6 +127,7 @@ class VisitMessageTests(AuthTestCase):
                     self.assertNotIn(b"fictional provider details", response.data)
 
     def test_mark_read_is_csrf_protected_and_scoped_to_visible_message_ids(self):
+        """Verify that mark read is CSRF protected and scoped to visible message ids."""
         self.patient_sign_in()
         rejected = self.browser.post(THREAD, base_url=BASE_URL, data={"action": "read", "message_id": MESSAGE_ID})
         self.assertEqual(rejected.status_code, 400)
@@ -128,6 +139,7 @@ class VisitMessageTests(AuthTestCase):
         }))
 
     def test_assignment_requires_admin_and_uses_verified_identity_for_self_assignment(self):
+        """Verify that assignment requires admin and uses verified identity for self assignment."""
         self.staff_sign_in()
         self.assertEqual(self.post(ASSIGN, assign_to_me="1").status_code, 403)
         self.user_db.rpc.assert_not_called()
@@ -139,12 +151,14 @@ class VisitMessageTests(AuthTestCase):
         }))
 
     def test_admin_assignment_can_return_to_visit_review(self):
+        """Verify that admin assignment can return to visit review."""
         self.staff_sign_in("admin")
         response = self.post(ASSIGN, assign_to_me="1", return_to="review")
         self.assertEqual((response.status_code, response.location),
                          (303, f"/clinician/encounter/{ENCOUNTER_ID}/review"))
 
     def test_patient_dashboard_shows_unread_count_for_owned_visit(self):
+        """Verify that patient dashboard shows unread count for owned visit."""
         self.patient_sign_in()
         history = self.user_db.table.return_value.select.return_value.eq.return_value
         history.order.return_value.order.return_value.range.return_value.execute.return_value = SimpleNamespace(data=[

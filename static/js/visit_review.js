@@ -1,6 +1,7 @@
 const fillSoapBlanks = document.getElementById("fill-soap-blanks");
 
 if (fillSoapBlanks) {
+    /** @returns {void} Copy AI text into empty editor fields without overwriting clinician edits. */
     fillSoapBlanks.addEventListener("click", () => {
         const original = document.getElementById("soap-prefill");
         const form = document.getElementById("soap-review-form");
@@ -26,6 +27,7 @@ if (rxFields) {
     const catalog = document.getElementById("medication-catalog");
     const medicationName = document.getElementById("rx-item");
     const choices = Array.from(catalog.options).slice(1);
+    /** @returns {void} Enable and require prescription inputs only for the simulated prescription decision. */
     const syncPrescriptionFields = () => {
         const enabled = decision.value === "simulated_prescription";
         rxFields.hidden = !enabled;
@@ -35,12 +37,14 @@ if (rxFields) {
     decision.addEventListener("change", syncPrescriptionFields);
     syncPrescriptionFields();
 
+    /** @returns {void} Filter the medication picker while retaining the manual-entry option. */
     search.addEventListener("input", () => {
         const query = search.value.trim().toLowerCase();
         const matches = choices.filter(option => option.value === "other" || option.text.toLowerCase().includes(query));
         catalog.replaceChildren(catalog.options[0], ...matches);
         catalog.value = "";
     });
+    /** @returns {void} Copy the selected name or focus the field for manual entry. */
     catalog.addEventListener("change", () => {
         if (!catalog.value) return;
         medicationName.value = catalog.value === "other" ? "" : catalog.value;

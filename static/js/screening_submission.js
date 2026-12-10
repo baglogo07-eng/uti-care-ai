@@ -2,6 +2,12 @@ const submissionForm = document.getElementById("screening-submission");
 const submissionStatus = document.getElementById("submission-status");
 const submitScreening = submissionForm.querySelector("button");
 
+/**
+ * Submit the current form once while a request is pending and navigate to
+ * confirmation only after the server reports that the visit was saved.
+ * @param {SubmitEvent} event Native form submission event.
+ * @returns {Promise<void>}
+ */
 submissionForm.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (submitScreening.disabled) return;

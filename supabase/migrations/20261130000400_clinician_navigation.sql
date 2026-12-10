@@ -1,3 +1,6 @@
+-- Provide paginated staff inbox and completed-visit projections scoped to each assigned
+-- clinician.
+
 begin;
 
 create index encounter_clinicians_assigned_idx

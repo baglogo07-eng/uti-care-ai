@@ -1,3 +1,6 @@
+-- Persist workflow drafts and transcript events. Service-only RPCs load progress and claim
+-- and finalize submission under an encounter lock.
+
 begin;
 
 alter table public.encounters add column guest_intake_request_id uuid unique;

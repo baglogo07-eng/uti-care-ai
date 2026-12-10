@@ -1,3 +1,6 @@
+-- Add patient ownership and encounter status. Use narrow column grants and owner policies
+-- for patient history.
+
 begin;
 
 alter table public.encounters

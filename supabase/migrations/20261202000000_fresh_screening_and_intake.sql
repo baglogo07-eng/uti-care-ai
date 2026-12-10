@@ -1,3 +1,6 @@
+-- Replace earlier visit reuse with form-key idempotency. Store the new intake demographic
+-- field and enforce screening progression.
+
 begin;
 
 -- Existing encounters keep an unknown (NULL) answer.

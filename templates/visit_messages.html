@@ -1,4 +1,4 @@
-<!doctype html>
+{# Share the encounter thread layout across the patient and clinician roles. #}<!doctype html>
 <html lang="en">
 <head>
     <meta charset="utf-8">
@@ -61,7 +61,7 @@
                 <button class="patient-account-link" type="submit" name="action" value="read">Mark these messages as read</button>
             </form>
             {% endif %}
-            {% if can_send %}
+{# Completed reviews close ordinary sending, but read receipts remain available. #}            {% if can_send %}
             <form method="post" action="{{ thread_url }}">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="client_message_id" value="{{ client_message_id }}">

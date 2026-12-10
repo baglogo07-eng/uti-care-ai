@@ -18,6 +18,7 @@ FICTIONAL_SESSION = SimpleNamespace(access_token="simulated-session", expires_in
 class AuthTestCase(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        """Import and configure an isolated Flask application while credential loading and external clients are mocked."""
         spec = importlib.util.spec_from_file_location(
             "u_screen_auth_test_app", Path(__file__).with_name("app.py")
         )
@@ -36,6 +37,7 @@ class AuthTestCase(unittest.TestCase):
         cls.module.app.config.update(TESTING=True)
 
     def setUp(self):
+        """Prepare the Flask test client and mock provider state needed by this group of tests."""
         self.browser = self.module.app.test_client()
         self.database = Mock()
         self.database.table.return_value.select.return_value.order.return_value.execute.return_value = (
@@ -53,10 +55,12 @@ class AuthTestCase(unittest.TestCase):
 
     def start_patch(self, patcher):
         # unittest.TestCase.enterContext was introduced in Python 3.11.
+        """Start patcher now and register its cleanup for the end of the test."""
         self.addCleanup(patcher.stop)
         patcher.start()
 
     def csrf_token(self, page):
+        """Load page and return its current form token from the test client’s signed session."""
         response = self.browser.get(page, base_url=BASE_URL)
         self.assertEqual(response.status_code, 200)
         with self.browser.session_transaction(base_url=BASE_URL) as session:
@@ -65,6 +69,7 @@ class AuthTestCase(unittest.TestCase):
 
 class ClinicianAuthTests(AuthTestCase):
     def login(self, role):
+        """Stub the supplied staff role and submit a sign-in form through the Flask test client."""
         user = SimpleNamespace(app_metadata={"role": role}, user_metadata={"role": "admin"})
         self.password_auth.sign_in_with_password.return_value = SimpleNamespace(
             user=user, session=FICTIONAL_SESSION
@@ -78,6 +83,7 @@ class ClinicianAuthTests(AuthTestCase):
         })
 
     def test_staff_can_sign_in_and_open_dashboard(self):
+        """Verify that staff can sign in and open dashboard."""
         for role in ("clinician", "admin"):
             with self.subTest(role=role):
                 self.browser = self.module.app.test_client()
@@ -94,6 +100,7 @@ class ClinicianAuthTests(AuthTestCase):
                 self.database.auth.get_user.assert_called_with(FICTIONAL_SESSION.access_token)
 
     def test_failed_login_does_not_set_staff_cookie_or_display_provider_error(self):
+        """Verify that failed login does not set staff cookie or display provider error."""
         self.password_auth.sign_in_with_password.side_effect = RuntimeError("provider error marker")
         response = self.login("clinician")
         self.assertEqual(response.status_code, 401)
@@ -102,6 +109,7 @@ class ClinicianAuthTests(AuthTestCase):
         self.database.table.assert_not_called()
 
     def test_stale_login_form_returns_a_fresh_form_without_calling_supabase(self):
+        """Verify that stale login form returns a fresh form without calling supabase."""
         response = self.browser.post(LOGIN, base_url=BASE_URL, data={
             "csrf_token": "stale-form",
             "email": "staff@example.test",
@@ -114,6 +122,7 @@ class ClinicianAuthTests(AuthTestCase):
         self.assertEqual(self.login("admin").status_code, 302)
 
     def test_unauthenticated_clinician_requests_redirect_but_intake_is_public(self):
+        """Verify that unauthenticated clinician requests redirect but intake is public."""
         for method, path in [("GET", path) for path in STAFF_PAGES] + [("POST", LOGOUT)]:
             with self.subTest(method=method, path=path):
                 response = self.browser.open(path, method=method, base_url=BASE_URL)
@@ -123,6 +132,7 @@ class ClinicianAuthTests(AuthTestCase):
         self.database.table.assert_not_called()
 
     def test_untrusted_role_values_do_not_grant_access(self):
+        """Verify that untrusted role values do not grant access."""
         response = self.login("patient")
         self.assertEqual(response.status_code, 403)
         self.assertIsNone(self.browser.get_cookie(self.module.STAFF_COOKIE, path="/clinician"))
@@ -134,6 +144,7 @@ class ClinicianAuthTests(AuthTestCase):
         self.database.table.assert_not_called()
 
     def test_invalid_staff_token_redirects_without_querying_records(self):
+        """Verify that invalid staff token redirects without querying records."""
         self.browser.set_cookie(self.module.STAFF_COOKIE, "simulated-expired-session", path="/clinician")
         self.database.auth.get_user.side_effect = RuntimeError("verification failed")
         response = self.browser.get("/clinician/encounter/example", base_url=BASE_URL)
@@ -141,6 +152,7 @@ class ClinicianAuthTests(AuthTestCase):
         self.database.table.assert_not_called()
 
     def test_logout_requires_csrf_and_clears_staff_cookie(self):
+        """Verify that logout requires CSRF and clears staff cookie."""
         self.assertEqual(self.login("clinician").status_code, 302)
         token = self.csrf_token("/clinician")
         self.assertEqual(self.browser.post(LOGOUT, base_url=BASE_URL).status_code, 400)
@@ -153,6 +165,7 @@ class ClinicianAuthTests(AuthTestCase):
         self.assertEqual((response.status_code, response.location), (302, LOGIN))
 
     def submit_recovery(self, token_hash="simulated-recovery-link"):
+        """Submit the fictional recovery token and matching password through the staff reset form."""
         path = "/clinician/reset-password"
         password = "fictional-new-password"
         return self.browser.post(path, base_url=BASE_URL, data={
@@ -163,6 +176,7 @@ class ClinicianAuthTests(AuthTestCase):
         })
 
     def test_recovery_email_uses_the_local_callback_and_generic_response(self):
+        """Verify that recovery email uses the local callback and generic response."""
         path = "/clinician/forgot-password"
         data = {"email": "staff@example.test", "csrf_token": self.csrf_token(path)}
         response = self.browser.post(path, base_url=BASE_URL, data=data)
@@ -175,6 +189,7 @@ class ClinicianAuthTests(AuthTestCase):
         self.assertEqual(failed_response.data, response.data)
 
     def test_valid_recovery_link_updates_password_without_signing_staff_in(self):
+        """Verify that valid recovery link updates password without signing staff in."""
         user = SimpleNamespace(app_metadata={"role": "admin"})
         self.password_auth.verify_otp.return_value = SimpleNamespace(
             session=FICTIONAL_SESSION, user=user
@@ -192,6 +207,7 @@ class ClinicianAuthTests(AuthTestCase):
         self.assertEqual(response.headers["Cache-Control"], "no-store")
 
     def test_expired_and_invalid_recovery_links_never_update_password(self):
+        """Verify that expired and invalid recovery links never update password."""
         from supabase_auth.errors import AuthApiError
 
         for code in ("otp_expired", "validation_failed"):
@@ -205,12 +221,14 @@ class ClinicianAuthTests(AuthTestCase):
         self.password_auth.update_user.assert_not_called()
 
     def test_missing_recovery_token_never_contacts_supabase(self):
+        """Verify that missing recovery token never contacts supabase."""
         response = self.submit_recovery(token_hash="")
         self.assertEqual(response.status_code, 400)
         self.password_auth.verify_otp.assert_not_called()
         self.password_auth.update_user.assert_not_called()
 
     def test_non_staff_recovery_session_cannot_update_password(self):
+        """Verify that non staff recovery session cannot update password."""
         self.password_auth.verify_otp.return_value = SimpleNamespace(
             session=FICTIONAL_SESSION, user=SimpleNamespace(app_metadata={"role": "patient"})
         )
@@ -218,6 +236,7 @@ class ClinicianAuthTests(AuthTestCase):
         self.password_auth.update_user.assert_not_called()
 
     def test_recovery_post_requires_csrf(self):
+        """Verify that recovery post requires CSRF."""
         response = self.browser.post("/clinician/reset-password", base_url=BASE_URL)
         self.assertEqual(response.status_code, 400)
         self.password_auth.verify_otp.assert_not_called()

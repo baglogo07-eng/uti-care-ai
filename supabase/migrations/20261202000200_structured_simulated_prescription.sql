@@ -1,3 +1,6 @@
+-- Validate structured simulated prescriptions at save and approval. Preserve readability
+-- of legacy approved records.
+
 begin;
 
 -- Keep approved legacy records readable. Pending legacy drafts must be resaved before signing.

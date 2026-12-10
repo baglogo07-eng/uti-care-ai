@@ -1,3 +1,6 @@
+-- Store clinician assignments, private messages, and audit metadata. Expose guarded RPCs
+-- in place of direct table access.
+
 begin;
 
 alter table public.encounters drop constraint encounters_visit_status_check;

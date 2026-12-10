@@ -1,3 +1,4 @@
+// DOM and request identifiers from the active, server-authorized screening.
 const workflow = document.getElementById("voice-workflow");
 const startButton = document.getElementById("start-button");
 const stopButton = document.getElementById("stop-button");
@@ -8,6 +9,11 @@ const finishPrompt = document.getElementById("voice-finish-prompt");
 const headers = {"X-CSRF-Token": workflow.dataset.csrf, "X-Screening-Id": workflow.dataset.encounter};
 let activeCall = null;
 
+/**
+ * Release audio and WebRTC resources for the active call and restore navigation.
+ * @param {Object} call Active interview state.
+ * @returns {void}
+ */
 function closeCall(call) {
     if (activeCall !== call) return;
     activeCall = null;
@@ -23,12 +29,22 @@ function closeCall(call) {
     if (reviewLink) reviewLink.hidden = false;
 }
 
+/**
+ * Exit a failed handshake or greeting and let the patient retry.
+ * @param {Object} call Interview state that encountered the error.
+ * @returns {void}
+ */
 function failStartup(call) {
     if (activeCall !== call) return;
     closeCall(call);
     voiceStatus.textContent = "Unable to start the voice interview. Select Start or Resume Interview to try again.";
 }
 
+/**
+ * Enable the muted audio track and Finish control after the opening audio drains.
+ * @param {Object} call Active interview state.
+ * @returns {void}
+ */
 function enableInterviewInput(call) {
     if (activeCall !== call || call.inputReady) return;
     clearTimeout(call.startupTimeout);
@@ -39,10 +55,18 @@ function enableInterviewInput(call) {
     stopButton.disabled = false;
 }
 
+/**
+ * Submit a finalized transcript item and track its write until the server replies.
+ * @param {Object} call Interview state tracking pending writes and saved answers.
+ * @param {Object} data Provider item ID, content index, and transcript text.
+ * @param {"user"|"assistant"} role Message author recorded with the transcript.
+ * @returns {Promise<void>}
+ */
 async function saveTranscript(call, data, role) {
     const messageId = data.item_id && `${data.item_id}:${data.content_index ?? 0}`;
     if (!messageId || !data.transcript?.trim()) return;
 
+    /** @returns {Promise<void>} Save one item with CSRF and encounter headers. */
     const pending = (async () => {
         try {
             const response = await fetch("/save-voice-message", {
@@ -65,10 +89,18 @@ async function saveTranscript(call, data, role) {
     call.saves.delete(pending);
 }
 
+/**
+ * Process Realtime events for the current call, including startup, speaking
+ * indicators, transcript writes, and the outstanding work needed for submission.
+ * @param {Object} call Interview state associated with the data channel.
+ * @param {MessageEvent} rawEvent JSON message from Realtime.
+ * @returns {void}
+ */
 function handleEvent(call, rawEvent) {
     if (activeCall !== call) return;
     const data = JSON.parse(rawEvent.data);
     call.lastEvent = performance.now();
+    // Wait for session.created before seeding the welcome or requesting one resumed turn.
     if (!call.inputReady) {
         if (data.type === "session.created" && !call.startupSent) {
             call.startupSent = true;
@@ -132,6 +164,10 @@ function handleEvent(call, rawEvent) {
     if (data.type === "response.done") call.responses.delete(data.response.id);
 }
 
+/**
+ * Open a WebRTC call with a short-lived credential and attach a muted microphone.
+ * @returns {Promise<void>}
+ */
 startButton.addEventListener("click", async () => {
     if (activeCall) return;
     const call = {saves: new Set(), awaitingTranscripts: new Set(), transcribed: new Set(),
@@ -153,11 +189,13 @@ startButton.addEventListener("click", async () => {
         if (call.welcome) {
             call.welcomeAudio = new Audio(call.welcome.audio_url);
             call.welcomeAudio.preload = "auto";
+            /** @returns {void} Save the prepared greeting and unlock input after playback. */
             call.welcomeAudio.addEventListener("ended", () => {
                 if (activeCall !== call) return;
                 void saveTranscript(call, {item_id: call.welcomeId, transcript: call.welcome.text}, "assistant");
                 enableInterviewInput(call);
             }, {once: true});
+            /** @returns {void} Treat an unreadable welcome asset as a startup failure. */
             call.welcomeAudio.addEventListener("error", () => failStartup(call), {once: true});
         }
 
@@ -170,12 +208,18 @@ startButton.addEventListener("click", async () => {
         call.peer = new RTCPeerConnection();
         call.audio = document.createElement("audio");
         call.audio.autoplay = true;
+        /**
+         * Attach incoming assistant audio to the local player.
+         * @param {RTCTrackEvent} event Remote audio-track notification.
+         * @returns {void}
+         */
         call.peer.ontrack = (event) => { call.audio.srcObject = event.streams[0]; };
         for (const track of call.stream.getTracks()) call.peer.addTrack(track, call.stream);
 
         const channel = call.channel = call.peer.createDataChannel("oai-events");
         call.startupTimeout = setTimeout(() => failStartup(call), 25000);
         channel.addEventListener("message", (event) => handleEvent(call, event));
+        /** @returns {void} Release local resources when the data channel closes. */
         channel.addEventListener("close", () => {
             if (activeCall !== call) return;
             closeCall(call);
@@ -196,6 +240,11 @@ startButton.addEventListener("click", async () => {
     }
 });
 
+/**
+ * Stop sending speech, wait for pending responses and writes, then open submission
+ * if a patient answer is on record. Incomplete saves keep the interview resumable.
+ * @returns {Promise<void>}
+ */
 stopButton.addEventListener("click", async () => {
     const call = activeCall;
     if (!call) return;

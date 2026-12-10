@@ -16,6 +16,7 @@ REVISION = "cccccccc-cccc-4ccc-cccc-cccccccccccc"
 
 class VisitApprovalTests(AuthTestCase):
     def setUp(self):
+        """Prepare the Flask test client and mock provider state needed by this group of tests."""
         super().setUp()
         self.user_db = Mock(auth=self.password_auth)
         self.module.create_client.return_value = self.user_db
@@ -28,6 +29,7 @@ class VisitApprovalTests(AuthTestCase):
         self.save_error = None
 
     def rpc(self, name, params=None):
+        """Dispatch the named mocked RPC to fictional test data and capture calls for assertions."""
         self.calls.append((name, params))
         if not self.allowed:
             raise APIError({"code": "42501", "message": "Fictional private database error"})
@@ -39,21 +41,25 @@ class VisitApprovalTests(AuthTestCase):
         return Mock(execute=Mock(return_value=SimpleNamespace(data=values[name])))
 
     def staff_sign_in(self, role="clinician"):
+        """Install a fictional staff token and configure its verified role in the mock."""
         self.database.auth.get_user.return_value = SimpleNamespace(user=SimpleNamespace(
             id="dddddddd-dddd-4ddd-dddd-dddddddddddd", app_metadata={"role": role},
         ))
         self.browser.set_cookie(self.module.STAFF_COOKIE, "fictional-staff-token", path="/clinician")
 
     def patient_sign_in(self):
+        """Install a fictional patient token and configure its verified identity in the mock."""
         self.password_auth.get_user.return_value = SimpleNamespace(user=SimpleNamespace(
             id=PATIENT_ID, email_confirmed_at="confirmed", app_metadata={},
         ))
         self.browser.set_cookie(self.module.PATIENT_COOKIE, "fictional-patient-token")
 
     def post(self, **data):
+        """Submit supplied fields through the fixture’s form endpoint with a valid CSRF token."""
         return self.browser.post(REVIEW, base_url=BASE_URL, data={"csrf_token": self.csrf_token("/"), **data})
 
     def test_hosted_decision_form_shows_human_editing_and_no_prescription_option(self):
+        """Verify that hosted decision form shows human editing and no prescription option."""
         self.staff_sign_in()
         response = self.browser.get(REVIEW, base_url=BASE_URL)
         self.assertEqual(response.status_code, 200)
@@ -66,6 +72,7 @@ class VisitApprovalTests(AuthTestCase):
         self.user_db.postgrest.auth.assert_called_once_with("fictional-staff-token")
 
     def test_all_soap_fields_prefill_and_legacy_assessment_includes_evidence(self):
+        """Verify that all SOAP fields prefill and legacy assessment includes evidence."""
         self.staff_sign_in("admin")
         note = {name: f"Fictional {name}" for name, _ in self.module.REVIEW_NOTE_FIELDS}
         legacy = "Pending clinician evaluation; no AI diagnosis established."
@@ -81,6 +88,7 @@ class VisitApprovalTests(AuthTestCase):
         self.assertIn(b'id="patient-summary" name="patient_summary" rows="4" maxlength="4000" required></textarea>', page)
 
     def test_saved_clinician_edits_take_precedence_over_ai_draft(self):
+        """Verify that saved clinician edits take precedence over ai draft."""
         self.staff_sign_in()
         note = {name: "" for name, _ in self.module.REVIEW_NOTE_FIELDS}
         note["hpi"] = "Fictional clinician edit"
@@ -93,6 +101,7 @@ class VisitApprovalTests(AuthTestCase):
         self.assertIn(b"Fill empty SOAP fields from AI draft", page)
 
     def test_dashboard_shows_both_actions_for_submitted_linked_encounter(self):
+        """Verify that dashboard shows both actions for submitted linked encounter."""
         self.staff_sign_in("admin")
         self.database.table.return_value.select.return_value.order.return_value.execute.return_value = (
             SimpleNamespace(data=[{"encounter_id": ENCOUNTER_ID, "patient_user_id": PATIENT_ID,
@@ -105,6 +114,7 @@ class VisitApprovalTests(AuthTestCase):
         self.assertIn(REVIEW.encode(), response.data)
 
     def test_save_and_approve_are_distinct_and_approval_requires_checkbox(self):
+        """Verify that save and approve are distinct and approval requires checkbox."""
         self.staff_sign_in()
         saved = self.post(action="save_review", decision="no_prescription", hpi="Fictional edits",
                           patient_summary="Fictional clinician summary", patient_directions="Fictional follow-up",
@@ -121,6 +131,7 @@ class VisitApprovalTests(AuthTestCase):
         }))
 
     def test_escalated_form_offers_only_escalation(self):
+        """Verify that escalated form offers only escalation."""
         self.staff_sign_in("admin")
         self.details.update(safety="URGENT")
         response = self.browser.get(REVIEW, base_url=BASE_URL)
@@ -129,6 +140,7 @@ class VisitApprovalTests(AuthTestCase):
         self.assertNotIn(b"Simulation only", response.data)
 
     def test_simulated_prescription_requires_complete_fields_and_separate_approval(self):
+        """Verify that simulated prescription requires complete fields and separate approval."""
         self.staff_sign_in()
         page = self.browser.get(REVIEW, base_url=BASE_URL).data
         for name in ("Macrobid", "Macrodantin", "Bactrim, Septra", "Monurol", "Keflex",
@@ -162,6 +174,7 @@ class VisitApprovalTests(AuthTestCase):
             self.assertIn(value.encode(), patient_page)
 
     def test_approved_review_shows_portal_delivery_log(self):
+        """Verify that approved review shows portal delivery log."""
         self.staff_sign_in()
         self.details["review"] = {"decision": "no_prescription", "patient_summary": "Fictional summary",
                                   "approved_at": "2026-11-30T14:00:00+00:00",
@@ -173,6 +186,7 @@ class VisitApprovalTests(AuthTestCase):
         self.assertIn(b"View message in conversation", page)
 
     def test_save_with_old_designation_rule_preserves_form_and_explains_migration(self):
+        """Verify that save with old designation rule preserves form and explains migration."""
         self.staff_sign_in()
         self.save_error = APIError({
             "code": "22023",
@@ -191,6 +205,7 @@ class VisitApprovalTests(AuthTestCase):
         self.assertNotIn("approve_clinician_visit_review", [name for name, _ in self.calls])
 
     def test_approved_directions_without_prescription_require_patient_access(self):
+        """Verify that approved directions without prescription require patient access."""
         self.assertEqual(self.browser.get(SUMMARY, base_url=BASE_URL).location, "/patient/login")
         self.patient_sign_in()
         self.assertEqual(self.browser.get(SUMMARY, base_url=BASE_URL).status_code, 404)
@@ -203,6 +218,7 @@ class VisitApprovalTests(AuthTestCase):
         self.assertIn(b"No prescription recorded", page)
 
     def test_access_denied_for_unassigned_clinician(self):
+        """Verify that access denied for unassigned clinician."""
         self.staff_sign_in()
         self.allowed = False
         response = self.browser.get(REVIEW, base_url=BASE_URL)
@@ -212,6 +228,7 @@ class VisitApprovalTests(AuthTestCase):
         self.assertNotIn(b"Assign to me and open review", response.data)
 
     def test_unassigned_admin_must_explicitly_assign_before_opening_review(self):
+        """Verify that unassigned admin must explicitly assign before opening review."""
         self.staff_sign_in("admin")
         self.allowed = False
         response = self.browser.get(REVIEW, base_url=BASE_URL)
@@ -221,6 +238,7 @@ class VisitApprovalTests(AuthTestCase):
         self.assertEqual([name for name, _ in self.calls], ["clinician_visit_review"])
 
     def test_portal_only_renders_approved_summary_and_non_dispensable_label(self):
+        """Verify that portal only renders approved summary and non dispensable label."""
         self.assertEqual(self.browser.get(SUMMARY, base_url=BASE_URL).location, "/patient/login")
         self.patient_sign_in()
         self.assertEqual(self.browser.get(SUMMARY, base_url=BASE_URL).status_code, 404)

@@ -13,6 +13,7 @@ from test_visit_messages import STAFF_THREAD
 
 class ClinicianNavigationTests(AuthTestCase):
     def setUp(self):
+        """Prepare the Flask test client and mock provider state needed by this group of tests."""
         super().setUp()
         self.user_db = Mock(auth=self.password_auth)
         self.module.create_client.return_value = self.user_db
@@ -22,6 +23,7 @@ class ClinicianNavigationTests(AuthTestCase):
         self.migration_available = True
 
     def results(self, function, params):
+        """Return the configured mock RPC result for function and params or simulate a missing migration."""
         if not self.migration_available:
             raise APIError({"code": "PGRST202", "message": "Fictional provider details"})
         records = {"clinician_message_inbox": self.inbox, "clinician_completed_visits": self.completed,
@@ -30,15 +32,18 @@ class ClinicianNavigationTests(AuthTestCase):
         return Mock(execute=Mock(return_value=SimpleNamespace(data=records[function])))
 
     def staff_cookie(self, role="clinician"):
+        """Install a fictional staff cookie accepted as role by the mocked provider."""
         self.database.auth.get_user.return_value = SimpleNamespace(user=SimpleNamespace(
             app_metadata={"role": role}, id="dddddddd-dddd-4ddd-dddd-dddddddddddd",
         ))
         self.browser.set_cookie(self.module.STAFF_COOKIE, "fictional-staff-token", path="/clinician")
 
     def get(self, path):
+        """Return the test client response for path using the fixture’s origin."""
         return self.browser.get(path, base_url=BASE_URL)
 
     def test_menu_renders_the_same_links_across_the_clinician_portal(self):
+        """Verify that menu renders the same links across the clinician portal."""
         self.staff_cookie()
         for path in ("/clinician", "/clinician/patients", "/clinician/messages", STAFF_THREAD,
                      "/clinician/completed", REVIEW):
@@ -54,6 +59,7 @@ class ClinicianNavigationTests(AuthTestCase):
         self.assertRegex(self.get(STAFF_THREAD).data, rb'href="/clinician/messages"\s+aria-current="location"')
 
     def test_signed_out_or_non_staff_users_cannot_open_navigation_lists(self):
+        """Verify that signed out or non staff users cannot open navigation lists."""
         for path in ("/clinician/messages", "/clinician/completed"):
             self.assertEqual(self.get(path).location, "/clinician/login")
         self.staff_cookie("patient")
@@ -62,6 +68,7 @@ class ClinicianNavigationTests(AuthTestCase):
         self.user_db.rpc.assert_not_called()
 
     def test_lists_use_the_verified_staff_token_and_display_bounded_visit_details(self):
+        """Verify that lists use the verified staff token and display bounded visit details."""
         self.staff_cookie()
         self.inbox = [{
             "encounter_id": ENCOUNTER_ID, "first_name": "Fictional", "last_name": "Patient",
@@ -90,6 +97,7 @@ class ClinicianNavigationTests(AuthTestCase):
         self.database.table.assert_not_called()
 
     def test_missing_migration_preserves_menu_and_does_not_use_privileged_fallback(self):
+        """Verify that missing migration preserves menu and does not use privileged fallback."""
         self.staff_cookie()
         self.migration_available = False
         response = self.get("/clinician/messages")
@@ -100,6 +108,7 @@ class ClinicianNavigationTests(AuthTestCase):
         self.database.table.assert_not_called()
 
     def test_account_menu_logout_requires_csrf_and_returns_to_sign_in(self):
+        """Verify that account menu logout requires CSRF and returns to sign in."""
         self.staff_cookie()
         page = self.get("/clinician/messages")
         self.assertIn(b"Log Out", page.data)

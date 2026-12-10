@@ -1,4 +1,4 @@
-
+{# Reuse the intake form for guests, new patient visits, and edits to the active encounter. #}
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -59,7 +59,7 @@
     {% endif %}
     <form action="{{ url_for('workflow_intake' if editing else 'patient_intake' if intake_request_id else 'submit') }}" method="post">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-        {% if editing %}
+{# An edit carries the encounter ID. New visits carry a request ID used to recognize retries. #}        {% if editing %}
         <input type="hidden" name="screening_id" value="{{ g.workflow.encounter_id }}">
         {% elif guest_intake_id %}
         <input type="hidden" name="guest_intake_id" value="{{ guest_intake_id }}">

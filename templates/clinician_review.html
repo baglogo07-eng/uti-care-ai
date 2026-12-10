@@ -1,4 +1,4 @@
-<!doctype html>
+{# Separate the editable draft, the saved revision awaiting approval, and the signed decision. #}<!doctype html>
 <html lang="en">
 <head>
     <meta charset="utf-8">
@@ -28,7 +28,7 @@
             {% endif %}
         </section>
 
-        {% if review.approved_at or review.revision_id %}
+{# Approve only the saved revision. Unsaved inputs remain in the separate editor. #}        {% if review.approved_at or review.revision_id %}
         <section class="patient-dashboard-visits">
             <h2>{{ 'Approved visit decision' if review.approved_at else 'Review the saved decision' }}</h2>
             <p><strong>{{ labels[review.decision] }}</strong></p>
@@ -120,7 +120,7 @@
                 </select>
                 <label for="patient-directions">Directions to Patient</label>
                 <textarea id="patient-directions" name="patient_directions" rows="4" maxlength="4000">{{ editor.patient_directions or (editor.prescription or {}).get('directions', '') }}</textarea>
-                {% if not escalated %}
+{# The database independently validates the decision against the encounter safety outcome. #}                {% if not escalated %}
                 {% set prescription = editor.prescription or {} %}
                 <fieldset id="simulated-rx-fields" {% if editor.decision != 'simulated_prescription' %}hidden disabled{% endif %}>
                     <legend>Simulation Only — Non-dispensable</legend>

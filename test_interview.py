@@ -1,3 +1,5 @@
+"""Manual OpenAI connectivity smoke script. Importing it sends a fictional prompt."""
+
 from openai import OpenAI
 from dotenv import load_dotenv
 

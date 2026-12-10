@@ -1,4 +1,4 @@
-<nav class="screening-progress" aria-label="Screening progress">
+{# Display current and completed steps. Workflow forms control navigation. #}<nav class="screening-progress" aria-label="Screening progress">
     <ol>
         {% for title in ('Intake', 'Safety Screening', 'Symptoms', 'AI Interview', 'Submission') %}
         <li{% if loop.index == step %} aria-current="step"{% endif %}{% if loop.index < step or submitted %} class="screening-step-complete"{% endif %}>

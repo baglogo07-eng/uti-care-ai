@@ -25,11 +25,13 @@ ENCOUNTER_ID = "bbbbbbbb-bbbb-4bbb-bbbb-bbbbbbbbbbbb"
 
 class PatientAuthTests(AuthTestCase):
     def post_form(self, path, fields, token_page=None):
+        """Submit fields to path with a CSRF token from the chosen token page."""
         return self.browser.post(path, base_url=BASE_URL, data={
             **fields, "csrf_token": self.csrf_token(token_page or path)
         })
 
     def patient(self, role=None, confirmed=True):
+        """Build a fictional Supabase user with the supplied role and confirmation state."""
         return SimpleNamespace(
             id=PATIENT_ID,
             email_confirmed_at="2026-11-30T12:00:00Z" if confirmed else None,
@@ -38,12 +40,14 @@ class PatientAuthTests(AuthTestCase):
         )
 
     def configure_login(self, user):
+        """Configure the mocked Supabase login and token lookup for user."""
         self.password_auth.sign_in_with_password.return_value = SimpleNamespace(
             session=FICTIONAL_SESSION, user=user
         )
         self.password_auth.get_user.return_value = SimpleNamespace(user=user)
 
     def test_registration_sends_signup_request_without_role_and_requires_confirmation(self):
+        """Verify that registration sends signup request without role and requires confirmation."""
         self.password_auth.sign_up.return_value = SimpleNamespace(session=None, user=self.patient(confirmed=False))
         response = self.post_form(REGISTER, {
             "email": EMAIL, "password": PASSWORD, "confirm_password": PASSWORD, "role": "admin"
@@ -57,12 +61,14 @@ class PatientAuthTests(AuthTestCase):
         self.assertIsNone(self.browser.get_cookie(self.module.PATIENT_COOKIE))
 
     def test_existing_registration_gets_same_confirmation_redirect(self):
+        """Verify that existing registration gets same confirmation redirect."""
         self.password_auth.sign_up.side_effect = AuthApiError("provider detail", 422, "user_already_exists")
         response = self.post_form(REGISTER, {"email": EMAIL, "password": PASSWORD, "confirm_password": PASSWORD})
         self.assertEqual((response.status_code, response.location), (303, CONFIRM))
         self.assertNotIn(b"provider detail", response.data)
 
     def test_registration_rejects_mismatched_passwords(self):
+        """Verify that registration rejects mismatched passwords."""
         response = self.post_form(REGISTER, {
             "email": EMAIL, "password": PASSWORD, "confirm_password": "different-fictional-password"
         })
@@ -70,6 +76,7 @@ class PatientAuthTests(AuthTestCase):
         self.password_auth.sign_up.assert_not_called()
 
     def test_confirmation_uses_supabase_code_without_signing_in(self):
+        """Verify that confirmation uses supabase code without signing in."""
         self.password_auth.verify_otp.return_value = SimpleNamespace(session=FICTIONAL_SESSION, user=self.patient())
         response = self.post_form(CONFIRM, {"email": EMAIL, "code": "123456"})
         self.assertEqual((response.status_code, response.location), (303, LOGIN))
@@ -78,6 +85,7 @@ class PatientAuthTests(AuthTestCase):
         self.assertIn(b"Email confirmed", self.browser.get(LOGIN, base_url=BASE_URL).data)
 
     def test_expired_confirmation_code_does_not_sign_in(self):
+        """Verify that expired confirmation code does not sign in."""
         self.password_auth.verify_otp.side_effect = AuthApiError("provider detail", 403, "otp_expired")
         response = self.post_form(CONFIRM, {"email": EMAIL, "code": "123456"})
         self.assertEqual(response.status_code, 400)
@@ -85,6 +93,7 @@ class PatientAuthTests(AuthTestCase):
         self.assertIsNone(self.browser.get_cookie(self.module.PATIENT_COOKIE))
 
     def test_patient_sign_in_uses_separate_cookie_and_cannot_open_staff_dashboard(self):
+        """Verify that patient sign in uses separate cookie and cannot open staff dashboard."""
         self.configure_login(self.patient())
         response = self.post_form(LOGIN, {"email": EMAIL, "password": PASSWORD})
         self.assertEqual((response.status_code, response.location), (303, DASHBOARD))
@@ -100,6 +109,7 @@ class PatientAuthTests(AuthTestCase):
         self.database.table.assert_not_called()
 
     def test_staff_and_unconfirmed_users_cannot_sign_in_as_patients(self):
+        """Verify that staff and unconfirmed users cannot sign in as patients."""
         for user in (self.patient(role="clinician"), self.patient(role="admin"), self.patient(confirmed=False)):
             with self.subTest(role=user.app_metadata, confirmed=bool(user.email_confirmed_at)):
                 self.configure_login(user)
@@ -108,6 +118,7 @@ class PatientAuthTests(AuthTestCase):
                 self.assertIsNone(self.browser.get_cookie(self.module.PATIENT_COOKIE))
 
     def test_expired_patient_cookie_falls_back_to_guest(self):
+        """Verify that expired patient cookie falls back to guest."""
         self.browser.set_cookie(self.module.PATIENT_COOKIE, "fictional-expired-session")
         self.password_auth.get_user.side_effect = AuthApiError("provider detail", 401, "bad_jwt")
         response = self.browser.get("/", base_url=BASE_URL)
@@ -116,6 +127,7 @@ class PatientAuthTests(AuthTestCase):
         self.assertNotIn(b"Signed in as a patient", response.data)
 
     def test_patient_logout_requires_csrf_and_preserves_staff_cookie_and_intake_progress(self):
+        """Verify that patient logout requires CSRF and preserves staff cookie and intake progress."""
         self.configure_login(self.patient())
         self.assertEqual(self.post_form(LOGIN, {"email": EMAIL, "password": PASSWORD}).status_code, 303)
         self.browser.set_cookie(self.module.STAFF_COOKIE, "fictional-staff-session", path="/clinician")
@@ -133,6 +145,7 @@ class PatientAuthTests(AuthTestCase):
             self.assertEqual(state["encounter_id"], "fictional-encounter")
 
     def test_guest_can_start_intake_without_authentication(self):
+        """Verify that guest can start intake without authentication."""
         page = self.browser.get("/", base_url=BASE_URL)
         self.assertIn(b"Continue as guest", page.data)
         self.database.rpc.return_value.execute.return_value = SimpleNamespace(data=ENCOUNTER_ID)
@@ -153,11 +166,13 @@ class PatientAuthTests(AuthTestCase):
         self.password_auth.sign_in_with_password.assert_not_called()
 
     def test_login_links_to_patient_recovery(self):
+        """Verify that login links to patient recovery."""
         response = self.browser.get(LOGIN, base_url=BASE_URL)
         self.assertIn(b'href="/patient/forgot-password"', response.data)
         self.assertIn(b"Forgot Password?", response.data)
 
     def test_patient_recovery_request_uses_its_own_callback_and_generic_confirmation(self):
+        """Verify that patient recovery request uses its own callback and generic confirmation."""
         success = self.post_form(FORGOT_PASSWORD, {"email": EMAIL})
         self.assertEqual(success.status_code, 200)
         self.assertIn(b"If recovery is available", success.data)
@@ -171,11 +186,13 @@ class PatientAuthTests(AuthTestCase):
         self.assertEqual(unknown_account.data, success.data)
 
     def recovery_form(self, token="fictional-recovery-hash", password=PASSWORD):
+        """Build the patient reset form payload for the supplied fictional token and password."""
         return {
             "token_hash": token, "password": password, "confirm_password": password,
         }
 
     def test_patient_reset_clears_only_patient_session_and_redirects_to_login(self):
+        """Verify that patient reset clears only patient session and redirects to login."""
         self.password_auth.verify_otp.return_value = SimpleNamespace(session=FICTIONAL_SESSION, user=self.patient())
         self.browser.set_cookie(self.module.PATIENT_COOKIE, "fictional-existing-patient-session")
         self.browser.set_cookie(self.module.STAFF_COOKIE, "fictional-existing-staff-session", path="/clinician")
@@ -203,6 +220,7 @@ class PatientAuthTests(AuthTestCase):
         self.assertIn(b"Password updated", self.browser.get(LOGIN, base_url=BASE_URL).data)
 
     def test_invalid_expired_and_reused_patient_links_get_a_safe_retry(self):
+        """Verify that invalid expired and reused patient links get a safe retry."""
         for token, error_code in (
             ("fictional-invalid-hash", "validation_failed"),
             ("fictional-expired-hash", "otp_expired"),
@@ -219,6 +237,7 @@ class PatientAuthTests(AuthTestCase):
         self.password_auth.update_user.assert_not_called()
 
     def test_patient_reset_rejects_staff_recovery_session(self):
+        """Verify that patient reset rejects staff recovery session."""
         self.password_auth.verify_otp.return_value = SimpleNamespace(
             session=FICTIONAL_SESSION, user=self.patient(role="admin"),
         )
@@ -228,6 +247,7 @@ class PatientAuthTests(AuthTestCase):
         self.assertIsNone(self.browser.get_cookie(self.module.PATIENT_COOKIE))
 
     def test_invalid_password_or_missing_form_token_never_consumes_recovery_link(self):
+        """Verify that invalid password or missing form token never consumes recovery link."""
         no_csrf = self.browser.post(RESET_PASSWORD, base_url=BASE_URL, data=self.recovery_form())
         self.assertEqual(no_csrf.status_code, 400)
         for fields in (
@@ -242,6 +262,7 @@ class PatientAuthTests(AuthTestCase):
 
 class PatientDashboardTests(AuthTestCase):
     def setUp(self):
+        """Prepare the Flask test client and mock provider state needed by this group of tests."""
         super().setUp()
         self.patient_db = Mock()
         self.patient_db.auth = self.password_auth
@@ -252,15 +273,18 @@ class PatientDashboardTests(AuthTestCase):
         self.password_auth.get_user.return_value = SimpleNamespace(user=self.patient)
 
     def sign_in(self):
+        """Set up a verified fictional patient session for dashboard route tests."""
         self.browser.set_cookie(self.module.PATIENT_COOKIE, FICTIONAL_SESSION.access_token)
 
     def encounter_list(self):
+        """Return the mock database query used to configure patient encounter results."""
         return (
             self.patient_db.table.return_value.select.return_value.eq.return_value
             .order.return_value.order.return_value.range.return_value.execute
         )
 
     def intake_form(self):
+        """Load the patient intake form and return the values needed to post it."""
         page = self.browser.get(PATIENT_INTAKE, base_url=BASE_URL)
         self.assertEqual(page.status_code, 200)
         key = re.search(rb'name="intake_request_id" value="([^"]+)"', page.data).group(1).decode()
@@ -271,6 +295,7 @@ class PatientDashboardTests(AuthTestCase):
                 "sex_assigned_at_birth": "prefer_not_to_answer"}
 
     def test_guest_and_staff_cannot_open_patient_dashboard_or_owned_intake(self):
+        """Verify that guest and staff cannot open patient dashboard or owned intake."""
         for path in (DASHBOARD, PATIENT_INTAKE):
             response = self.browser.get(path, base_url=BASE_URL)
             self.assertEqual((response.status_code, response.location), (302, LOGIN))
@@ -282,6 +307,7 @@ class PatientDashboardTests(AuthTestCase):
         self.patient_db.rpc.assert_not_called()
 
     def test_dashboard_reads_only_summary_columns_with_verified_patient_identity(self):
+        """Verify that dashboard reads only summary columns with verified patient identity."""
         self.sign_in()
         self.encounter_list().return_value = SimpleNamespace(data=[
             {"encounter_id": ENCOUNTER_ID, "created_at": "2026-11-30T12:00:00+00:00",
@@ -301,6 +327,7 @@ class PatientDashboardTests(AuthTestCase):
         self.database.table.assert_not_called()
 
     def test_empty_dashboard_and_intake_link_do_not_create_encounters(self):
+        """Verify that empty dashboard and intake link do not create encounters."""
         self.sign_in()
         self.encounter_list().return_value = SimpleNamespace(data=[])
         response = self.browser.get(DASHBOARD, base_url=BASE_URL)
@@ -310,6 +337,7 @@ class PatientDashboardTests(AuthTestCase):
         self.patient_db.rpc.assert_not_called()
 
     def test_intake_retry_reuses_form_key_and_resumes_saved_step(self):
+        """Verify that intake retry reuses form key and resumes saved step."""
         self.sign_in()
         form = self.intake_form()
         self.patient_db.rpc.return_value.execute.return_value = SimpleNamespace(data=[
@@ -331,6 +359,7 @@ class PatientDashboardTests(AuthTestCase):
         self.database.table.assert_not_called()
 
     def test_intake_replay_after_submission_returns_to_dashboard(self):
+        """Verify that intake replay after submission returns to dashboard."""
         self.sign_in()
         form = self.intake_form()
         self.patient_db.rpc.return_value.execute.return_value = SimpleNamespace(data=[
@@ -341,6 +370,7 @@ class PatientDashboardTests(AuthTestCase):
         self.assertEqual((response.status_code, response.location), (303, DASHBOARD))
 
     def test_new_patient_intake_is_blank_and_uses_a_new_idempotency_key(self):
+        """Verify that new patient intake is blank and uses a new idempotency key."""
         self.sign_in()
         first = self.intake_form()
         second = self.intake_form()
@@ -355,6 +385,7 @@ class PatientDashboardTests(AuthTestCase):
         self.patient_db.rpc.assert_called_once()
 
     def test_resume_binds_to_selected_unfinished_owned_encounter(self):
+        """Verify that resume binds to selected unfinished owned encounter."""
         self.sign_in()
         query = self.patient_db.table.return_value.select.return_value
         query.eq.return_value.eq.return_value.eq.return_value.limit.return_value.execute.return_value = (
@@ -376,6 +407,7 @@ class PatientDashboardTests(AuthTestCase):
             self.assertEqual(state["encounter_id"], ENCOUNTER_ID)
 
     def test_intake_requires_an_allowed_sex_answer_without_creating_a_visit(self):
+        """Verify that intake requires an allowed sex answer without creating a visit."""
         self.sign_in()
         form = self.intake_form()
         for invalid in ("", "unexpected"):
@@ -385,6 +417,7 @@ class PatientDashboardTests(AuthTestCase):
         self.patient_db.rpc.assert_not_called()
 
     def test_missing_schema_fails_closed_and_preserves_form_key_on_retry(self):
+        """Verify that missing schema fails closed and preserves form key on retry."""
         self.sign_in()
         self.encounter_list().side_effect = RuntimeError("service detail")
         response = self.browser.get(DASHBOARD, base_url=BASE_URL)
@@ -399,6 +432,7 @@ class PatientDashboardTests(AuthTestCase):
         self.database.table.assert_not_called()
 
     def test_switching_accounts_blocks_the_prior_screening_session(self):
+        """Verify that switching accounts blocks the prior screening session."""
         self.sign_in()
         form = self.intake_form()
         with self.browser.session_transaction(base_url=BASE_URL) as state:

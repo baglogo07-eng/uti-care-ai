@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Continue your screening | U Screen</title>
+    {% include 'brand_head.html' %}
+</head>
+<body>
+    {% include 'screening_header.html' %}
+    <main class="container">
+        <h1>Continue your screening</h1>
+        <p>Your preliminary answers are saved for this browser session. A verified patient account is required for the interview and clinician review.</p>
+        {% if error %}<p class="patient-auth-error" role="alert">{{ error }}</p>{% endif %}
+        {% if patient %}
+        {% if not transfer_unavailable %}
+        <form method="post" action="{{ url_for('patient_continue_guest_screening') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit">Continue with my account</button>
+        </form>
+        {% endif %}
+        <a class="screening-back" href="{{ url_for('patient_dashboard') }}">Patient dashboard</a>
+        {% else %}
+        <div class="welcome-actions">
+            <a class="button" href="{{ url_for('patient_login') }}">Patient sign-in</a>
+            <a class="button button-secondary" href="{{ url_for('patient_register') }}">Create an account</a>
+        </div>
+        {% endif %}
+        {% if not transfer_unavailable %}
+        <a class="screening-back" href="{{ url_for('uti_assessment') }}">Back to Symptoms</a>
+        {% endif %}
+    </main>
+</body>
+</html>

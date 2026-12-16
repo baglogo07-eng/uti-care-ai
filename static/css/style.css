@@ -291,3 +291,10 @@ details + form, .visit-message-list { margin-top: 16px; }
 @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+/* Account demographics and the intake pathway selector */
+.profile-section { margin: 14px 0; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--control-radius); }
+.profile-section > summary { margin-bottom: 8px; }
+.profile-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 0 16px; }
+.intake-demographics { border: 0; padding: 0; }
+.intake-demographics > button { width: 100%; }

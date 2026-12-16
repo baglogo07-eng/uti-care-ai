@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>My Profile | U Screen</title>
+    {% include 'brand_head.html' %}
+</head>
+<body>
+    <header class="patient-auth-header">
+        <a href="{{ url_for('patient_dashboard') }}">{% include 'brand_mark.html' %}</a>
+        <a href="{{ url_for('patient_dashboard') }}">Patient dashboard</a>
+    </header>
+    <main class="container patient-profile">
+        <h1>My Profile</h1>
+        <p>Save demographics for future screenings. Enter fictional information for this prototype.</p>
+        {% for message in get_flashed_messages(category_filter=['patient_profile']) %}
+        <p class="patient-auth-notice" role="status">{{ message }}</p>
+        {% endfor %}
+        {% if errors.general %}
+        <p class="patient-auth-error" role="alert">{{ errors.general }}</p>
+        {% else %}
+        {% if errors %}<p class="patient-auth-error" role="alert">Review the fields marked below.</p>{% endif %}
+        {% if age is not none %}<p>Calculated age: <strong>{{ age }}</strong></p>{% endif %}
+        <form method="post">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            {% for title, fields in sections %}
+            <details class="profile-section" {% if loop.index <= 2 or errors %}open{% endif %}>
+                <summary>{{ title }}</summary>
+                {% if loop.index == 2 %}<p>Contact email is separate from your sign-in email.</p>{% endif %}
+                <div class="profile-fields">
+                    {% for name, label, kind, required, autocomplete in fields %}
+                    <div>
+                        <label for="profile-{{ name }}">{{ label }}{% if not required %} (optional){% endif %}</label>
+                        {% if kind == 'select' %}
+                        <select id="profile-{{ name }}" name="{{ name }}" {% if errors[name] %}aria-invalid="true" aria-describedby="error-{{ name }}"{% endif %}>
+                            <option value="">Leave blank</option>
+                            {% for option, text in sex_options.items() %}
+                            <option value="{{ option }}" {% if values.get(name) == option %}selected{% endif %}>{{ text }}</option>
+                            {% endfor %}
+                        </select>
+                        {% else %}
+                        <input id="profile-{{ name }}" name="{{ name }}" type="{{ kind }}" maxlength="254"
+                               value="{{ values.get(name) or '' }}" autocomplete="{{ autocomplete }}"
+                               {% if required %}required{% endif %}
+                               {% if errors[name] %}aria-invalid="true" aria-describedby="error-{{ name }}"{% endif %}>
+                        {% endif %}
+                        {% if errors[name] %}<p class="patient-auth-error" id="error-{{ name }}">{{ errors[name] }}</p>{% endif %}
+                    </div>
+                    {% endfor %}
+                </div>
+            </details>
+            {% endfor %}
+            <button type="submit">Save profile</button>
+        </form>
+        {% endif %}
+    </main>
+</body>
+</html>

@@ -48,7 +48,7 @@
 
         </div>
 
-        {% elif safety.status == "URGENT" %}
+        {% elif safety.status in ("URGENT", "ESCALATION_REQUIRED") %}
 
         <div class="result-header urgent">
             <h1>Prompt Medical Evaluation Recommended</h1>
@@ -86,6 +86,14 @@
         </div>
 
     </div>
+    {% if results_view %}
+    {% if approved_visit %}
+    {% set visit = approved_visit %}
+    <p>Escalation documented by clinician.</p>
+    {% include 'approved_visit_details.html' %}
+    {% endif %}
+    <p><a href="{{ url_for('patient_dashboard') }}">Back to patient dashboard</a></p>
+    {% endif %}
 
 </main>
 

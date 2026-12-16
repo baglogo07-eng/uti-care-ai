@@ -1,0 +1,10 @@
+<div class="note-field soap-drug-allergies">
+    <h3>Drug Allergies</h3>
+    {% set allergy_status = soap_allergies.status if soap_allergies else 'unknown' %}
+    <p><strong>{{ allergy_labels[allergy_status] }}</strong> · {{ allergy_source }}</p>
+    {% if soap_allergies and soap_allergies.medications %}
+    <ul>
+        {% for medication in soap_allergies.medications %}<li>{{ medication }}</li>{% endfor %}
+    </ul>
+    {% endif %}
+</div>

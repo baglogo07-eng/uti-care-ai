@@ -4,17 +4,23 @@ import json
 import os
 import re
 import secrets
+from datetime import date
 from hashlib import sha256
+from time import time
+from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 import requests
 from supabase import create_client, Client, ClientOptions
 from supabase_auth.errors import AuthApiError
+from supabase_auth._sync.storage import SyncMemoryStorage
 from postgrest.exceptions import APIError
 from openai import OpenAI
 from dotenv import load_dotenv
 from flask import Flask, render_template, request, redirect, url_for, session, jsonify, abort, flash, g
 from werkzeug.exceptions import BadRequest, Forbidden, ServiceUnavailable
 from services.safety import evaluate_safety
+from services.drug_allergies import ALLERGY_LABELS, read_drug_allergies
+from services.patient_profile import PROFILE_SECTIONS, age_on, profile_form
 # Load local configuration before constructing the server-side service clients.
 load_dotenv()
 supabase_url = os.environ["SUPABASE_URL"]
@@ -292,6 +298,10 @@ SAFETY_FIELDS = ("confusion", "collapse", "breathing_difficulty", "fever", "flan
                  "vomiting", "retention", "pelvic_pain")
 SYMPTOM_FIELDS = ("dysuria", "nocturia", "cloudy_urine")
 SEX_ASSIGNED_AT_BIRTH = {"male": "Male", "female": "Female", "prefer_not_to_answer": "Prefer not to answer"}
+VISIT_REASONS = {
+    "uti": "Urinary tract infection (UTI)", "sore_throat": "Sore throat",
+    "cold_flu": "Cold or flu-like symptoms", "other": "Other concern", "unsure": "I'm not sure",
+}
 PATIENT_PAGE_SIZE = 20
 CLINICIAN_PAGE_SIZE = 20
 PATIENT_CONFIRM_URL = os.environ.get(
@@ -370,7 +380,7 @@ def prevent_sensitive_caching(response):
     if request.endpoint in (
         "clinician_forgot_password", "clinician_reset_password",
         "patient_forgot_password", "patient_reset_password",
-        "patient_register", "patient_confirm", "patient_login",
+        "patient_register", "patient_confirm", "patient_login", "patient_google_start", "patient_google_callback",
     ):
         response.headers["Referrer-Policy"] = "no-referrer"
         response.headers["Content-Security-Policy"] = (
@@ -472,6 +482,9 @@ def require_patient_workflow_owner():
         if endpoint in WORKFLOW_API:
             return jsonify({"error": "This screening has already been submitted."}), 409
         return redirect(url_for("submission"), code=303)
+    if not owner and endpoint in WORKFLOW_API:
+        return jsonify({"error": "Sign in or create a patient account to continue this screening."}), 403
+
 
 
 # Patient authentication, dashboard, and encounter ownership
@@ -571,15 +584,90 @@ def patient_login():
         return render_template("patient_auth.html", mode="login",
                                error="This account cannot be used for patient sign-in."), 403
 
+    return establish_patient_session(result)
+
+
+def establish_patient_session(result):
+    """Bind a verified patient to the existing portal session and cookie."""
+    session.pop("patient_google_flow", None)
     if session.get("patient_encounter_owner") not in (None, str(result.user.id)):
         session.clear()
     session.pop("csrf_token", None)
-    response = redirect(url_for("patient_dashboard"), code=303)
+    continuing_guest = session.pop("resume_guest_after_login", False)
+    endpoint = "resume_screening" if continuing_guest and session.get("encounter_id") else "patient_dashboard"
+    response = redirect(url_for(endpoint), code=303)
     response.set_cookie(
         PATIENT_COOKIE, result.session.access_token, max_age=result.session.expires_in,
         httponly=True, secure=app.config["SESSION_COOKIE_SECURE"], samesite="Lax", path="/",
     )
     return response
+
+
+def google_callback_url():
+    """Return a fixed, explicitly configured callback URL from the operator."""
+    callback = os.environ.get("U_SCREEN_GOOGLE_CALLBACK_URL", "")
+    url = urlsplit(callback)
+    local = url.scheme == "http" and url.hostname in ("127.0.0.1", "localhost") and not app.config["SESSION_COOKIE_SECURE"]
+    if (url.hostname and (url.scheme == "https" or local) and not url.username and not url.password
+            and url.path == "/patient/google/callback" and not url.query and not url.fragment):
+        return callback
+    return None
+
+
+def google_auth_client(auth_key, storage=None):
+    """Build a request-local Supabase client for a patient PKCE exchange."""
+    return create_client(supabase_url, auth_key, options=ClientOptions(
+        auto_refresh_token=False, persist_session=False, flow_type="pkce",
+        storage=storage if storage is not None else SyncMemoryStorage(),
+    )).auth
+
+
+@app.post("/patient/google")
+def patient_google_start():
+    """Redirect to Google through Supabase and retain only the short-lived PKCE verifier."""
+    callback, auth_key = google_callback_url(), os.environ.get("SUPABASE_AUTH_KEY")
+    session.pop("patient_google_flow", None)
+    if not callback or not auth_key:
+        abort(503, "Google sign-in is unavailable.")
+    storage = SyncMemoryStorage()
+    try:
+        result = google_auth_client(auth_key, storage).sign_in_with_oauth({
+            "provider": "google",
+            "options": {"redirect_to": callback, "query_params": {"prompt": "select_account"}},
+        })
+        verifier = next(value for key, value in storage.storage.items() if key.endswith("-code-verifier"))
+    except Exception:
+        abort(503, "Google sign-in is unavailable.")
+    session["patient_google_flow"] = {"verifier": verifier, "started_at": int(time())}
+    # Finish the same-origin form submission before navigating to the OAuth provider.
+    return render_template("patient_google_continue.html", authorize_url=result.url)
+
+
+@app.get("/patient/google/callback")
+def patient_google_callback():
+    """Consume the browser-bound verifier, exchange a single-use code, and enforce the patient role."""
+    flow = session.pop("patient_google_flow", None)
+    code = request.args.get("code", "")
+    callback, auth_key = google_callback_url(), os.environ.get("SUPABASE_AUTH_KEY")
+    if (not flow or not callback or not auth_key or not code or len(code) > 512
+            or request.args.get("error") or not 0 <= time() - flow["started_at"] <= 600):
+        return render_template("patient_auth.html", mode="login", error="Start Google sign-in again to continue."), 400
+    try:
+        result = google_auth_client(auth_key).exchange_code_for_session({
+            "auth_code": code, "code_verifier": flow["verifier"],
+        })
+    except Exception:
+        return render_template("patient_auth.html", mode="login", error="Unable to finish Google sign-in. Please try again."), 400
+    if not result.session or not is_patient_user(result.user):
+        return render_template("patient_auth.html", mode="login", error="This account cannot be used for patient sign-in."), 403
+    return establish_patient_session(result)
+
+
+@app.context_processor
+def patient_intake_options():
+    """Expose labels and Google availability to patient templates."""
+    return {"visit_reasons": VISIT_REASONS, "google_enabled": google_callback_url() is not None,
+            "allergy_labels": ALLERGY_LABELS}
 
 
 @app.post("/patient/logout")
@@ -599,6 +687,8 @@ def patient_logout():
 
 def clear_patient_session(response):
     """Return response with the patient cookie removed and patient workflow state or CSRF token cleared."""
+    session.pop("patient_google_flow", None)
+    session.pop("resume_guest_after_login", None)
     if session.get("patient_encounter_owner"):
         session.clear()
     else:
@@ -617,7 +707,7 @@ def patient_dashboard():
         return redirect(url_for("patient_login"))
 
     page = request.args.get("page", default=1, type=int)
-    if page < 1 or page > 10000:
+    if page < 1:
         abort(404)
     offset = (page - 1) * PATIENT_PAGE_SIZE
     try:
@@ -643,13 +733,22 @@ def patient_dashboard():
         except Exception:
             # The visit list remains available while the messaging migration is pending.
             pass
+    profile = None
+    try:
+        profile = load_patient_profile(database, str(patient.id), "first_name,preferred_name")
+    except Exception:
+        # A profile outage should not hide the patient's existing visits.
+        pass
     return render_template(
         "patient_dashboard.html",
         encounters=encounters[:PATIENT_PAGE_SIZE],
         has_next_page=len(encounters) > PATIENT_PAGE_SIZE,
         page=page,
         unread=unread,
-        first_name=(getattr(patient, "user_metadata", None) or {}).get("first_name"),
+        first_name=(profile or {}).get("preferred_name") or (profile or {}).get("first_name")
+        or (getattr(patient, "user_metadata", None) or {}).get("first_name"),
+        profile_missing=profile == {},
+        has_guest_screening=bool(session.get("encounter_id") and not session.get("patient_encounter_owner")),
     )
 
 
@@ -682,6 +781,48 @@ def patient_resume(encounter_id):
     return redirect(url_for("resume_screening"), code=303)
 
 
+def load_patient_profile(database, patient_id, columns):
+    """Return the caller's row or an empty mapping when the profile has not been created."""
+    rows = database.table("patient_profiles").select(columns).eq("user_id", patient_id).limit(1).execute().data
+    return rows[0] if isinstance(rows, list) and rows else {}
+
+
+@app.route("/patient/profile", methods=["GET", "POST"])
+def patient_profile():
+    """Read or save the authenticated patient's reusable demographics under owner RLS."""
+    patient = current_patient()
+    if not patient:
+        return redirect(url_for("patient_login"))
+    patient_id = str(patient.id)
+    values, errors, status = {}, {}, 200
+    try:
+        database = patient_database()
+        if request.method == "POST":
+            values, errors = profile_form(request.form, SEX_ASSIGNED_AT_BIRTH, valid_guest_email, date.today())
+            if not errors:
+                database.table("patient_profiles").upsert({**values, "user_id": patient_id}, on_conflict="user_id").execute()
+                flash("Profile saved.", "patient_profile")
+                return redirect(url_for("patient_profile"), code=303)
+            status = 400
+        else:
+            values = load_patient_profile(database, patient_id, "*")
+            if not values:
+                values = {"email": getattr(patient, "email", "")}
+    except Exception:
+        values, errors, status = {}, {"general": "Your profile is unavailable. Please try again."}, 503
+    age = age_on(values["date_of_birth"], date.today()) if values.get("date_of_birth") and "date_of_birth" not in errors else None
+    return render_template("patient_profile.html", sections=PROFILE_SECTIONS, values=values,
+                           errors=errors, age=age, sex_options=SEX_ASSIGNED_AT_BIRTH), status
+
+
+def visit_reason():
+    """Validate the requested pathway before any encounter write."""
+    choice = request.form.get("visit_reason", "uti")
+    if choice not in VISIT_REASONS:
+        abort(400, "Select a listed reason for your visit.")
+    return choice
+
+
 @app.route("/patient/intake", methods=["GET", "POST"])
 def patient_intake():
     """Render a fresh patient form on GET or create a visit from the validated POST.
@@ -694,13 +835,29 @@ def patient_intake():
     if request.method == "GET":
         # Mint a key per new form. POST retries reuse it, and GET never writes a visit.
         session["patient_intake_id"] = str(uuid4())
+        prefill = {}
+        try:
+            profile = load_patient_profile(patient_database(), str(patient.id),
+                "first_name,last_name,date_of_birth,sex_assigned_at_birth,drug_allergies")
+            if profile:
+                prefill = {"first_name": profile["first_name"], "last_name": profile["last_name"],
+                           "age": age_on(profile["date_of_birth"], date.today()),
+                           "sex_assigned_at_birth": profile["sex_assigned_at_birth"] or "prefer_not_to_answer",
+                           "drug_allergies": profile.get("drug_allergies")}
+        except Exception:
+            # Intake remains available while the optional profile schema is unavailable.
+            pass
         return render_template("intake.html", patient_signed_in=True,
-                               intake_request_id=session["patient_intake_id"])
+                               intake_request_id=session["patient_intake_id"], **prefill)
 
-    intake = read_intake()
+    reason = visit_reason()
     request_id = session.get("patient_intake_id")
     if not request_id or request.form.get("intake_request_id") != request_id:
         abort(409, "Open the current screening form and try again.")
+    if reason != "uti":
+        return render_template("intake.html", patient_signed_in=True, intake_request_id=request_id,
+                               selected_reason=reason, unsupported_reason=True)
+    intake = read_intake()
 
     try:
         result = patient_database().rpc("start_patient_encounter", {
@@ -1018,26 +1175,18 @@ and management."
 def generate_soap():
     """Submit the active screening and return its JSON result.
 
-    Require guest contact where applicable, claim the encounter before calling OpenAI, and finalize only under that claim. Release the claim on recoverable failure so the patient can retry.
+    Claim the owned encounter before calling OpenAI. Release the claim on recoverable failure so the patient can retry.
     """
     encounter_id = g.workflow["encounter_id"]
     if g.workflow["submitted"]:
         return jsonify({"saved": True})
-    params = {}
-    if g.workflow["owner"] is None:
-        email = request.form.get("guest_follow_up_email", "").strip()
-        if not valid_guest_email(email):
-            return jsonify({"error": "Enter a valid email address for follow-up."}), 400
-        params["p_guest_email"] = email
     claim_id = None
     try:
-        claim = workflow_rpc("claim_screening_submission", encounter_id, **params)
+        claim = workflow_rpc("claim_screening_submission", encounter_id)
         if claim["status"] == "submitted":
             return jsonify({"saved": True})
         if claim["status"] == "pending":
             return jsonify({"error": "Your screening is being submitted. Wait a moment, then refresh."}), 409
-        if claim["status"] == "contact_required":
-            return jsonify({"error": "Enter a valid email address for follow-up."}), 400
         if claim["status"] != "claimed":
             return jsonify({"error": "Complete your screening and interview before submitting."}), 409
 
@@ -1202,6 +1351,11 @@ def visit_rpc(database, name, **params):
         if error.code == "42501":
             abort(403, "This visit action is unavailable for your account.")
         if error.code == "22023":
+            if name == "approve_clinician_visit_review" and error.message in (
+                "Document drug allergies before approving",
+                "Acknowledge the drug allergy review before approving",
+            ):
+                abort(400, error.message + ".")
             if (name == "save_clinician_visit_review"
                 and error.message == "Only designated fictional encounters support simulated prescriptions"):
                 abort(400, "The database still requires the old fictional-visit designation. "
@@ -1333,6 +1487,11 @@ def clinician_review(encounter_id):
             summary = request.form.get("patient_summary", "").strip()
             directions = request.form.get("patient_directions", "").strip()
             note = {name: request.form.get(name, "").strip() for name, _ in REVIEW_NOTE_FIELDS}
+            try:
+                allergies = read_drug_allergies(request.form)
+            except ValueError as error:
+                abort(400, str(error))
+            allergies["verified"] = request.form.get("allergy_verified") == "1"
             if decision not in ("no_prescription", "simulated_prescription", "escalation"):
                 abort(400, "Select a visit decision.")
             if not 1 <= len(summary) <= 4000 or any(len(value) > 8000 for value in note.values()):
@@ -1347,21 +1506,25 @@ def clinician_review(encounter_id):
                         error="Complete all prescription fields. Quantity must be positive and refills a non-negative whole number.",
                         form_review={"edited_note": note, "patient_summary": summary,
                                      "decision": decision, "prescription": prescription,
-                                     "patient_directions": directions})
+                                     "patient_directions": directions, "drug_allergies": allergies})
             try:
                 visit_rpc(database, "save_clinician_visit_review", **params, p_decision=decision,
                           p_edited_note=note, p_patient_summary=summary, p_prescription=prescription,
-                          p_patient_directions=directions)
+                          p_patient_directions=directions, p_drug_allergies=allergies)
             except BadRequest as error:
                 return render_clinician_review(database, encounter_id, status=400,
                     error=error.description, form_review={"edited_note": note, "patient_summary": summary,
-                    "decision": decision, "prescription": prescription, "patient_directions": directions})
+                    "decision": decision, "prescription": prescription, "patient_directions": directions, "drug_allergies": allergies})
         elif action == "approve":
             if request.form.get("approved") != "1":
                 abort(400, "Explicit approval is required.")
             revision = visit_uuid(request.form.get("revision_id"))
-            visit_rpc(database, "approve_clinician_visit_review", **params,
-                      p_revision_id=revision, p_approved=True)
+            try:
+                visit_rpc(database, "approve_clinician_visit_review", **params,
+                          p_revision_id=revision, p_approved=True,
+                          p_allergies_reviewed=request.form.get("allergies_reviewed") == "1")
+            except BadRequest as error:
+                return render_clinician_review(database, encounter_id, status=400, approval_error=error.description)
         else:
             abort(400, "Choose a review action.")
         return redirect(url_for("clinician_review", encounter_id=encounter_id), code=303)
@@ -1378,7 +1541,7 @@ def valid_prescription(fields):
     )
 
 
-def render_clinician_review(database, encounter_id, *, status=200, error=None, form_review=None):
+def render_clinician_review(database, encounter_id, *, status=200, error=None, form_review=None, approval_error=None):
     """Render encounter_id with review data read through database.
 
     Use status, error, and form_review to redisplay unsuccessful edits. Prefill from the AI draft where applicable and withhold signing when the saved prescription is incomplete.
@@ -1400,9 +1563,11 @@ def render_clinician_review(database, encounter_id, *, status=200, error=None, f
     incomplete_prescription = (review.get("decision") == "simulated_prescription"
                                and not valid_prescription(review.get("prescription") or {}))
     return render_template("clinician_review.html", encounter_id=encounter_id, details=details,
+                           encounter_allergies=details.get("drug_allergies") or {"status": "unknown", "medications": []},
                            note_fields=REVIEW_NOTE_FIELDS, ai_prefill=prefill, clinician_nav_section=section,
                            prescription_fields=PRESCRIPTION_FIELDS, medication_catalog=MEDICATION_CATALOG,
-                           incomplete_prescription=incomplete_prescription, error=error, form_review=form_review), status
+                           incomplete_prescription=incomplete_prescription, error=error, form_review=form_review,
+                           approval_error=approval_error), status
 
 
 @app.get("/patient/encounter/<uuid:encounter_id>/summary")
@@ -1416,6 +1581,22 @@ def patient_visit_summary(encounter_id):
     return render_template("patient_visit_summary.html", visit=summary, prescription_fields=PRESCRIPTION_FIELDS)
 
 
+@app.get("/patient/encounter/<uuid:encounter_id>/results")
+def patient_screening_results(encounter_id):
+    """Render only the verified patient's screening status and approved clinical projection."""
+    if not current_patient():
+        return redirect(url_for("patient_login"))
+    result = visit_rpc(patient_database(), "patient_screening_results", p_encounter_id=str(encounter_id))
+    if not result:
+        abort(404, "Screening results are unavailable.")
+    if result["safety"] in ("URGENT", "EMERGENCY", "ESCALATION_REQUIRED"):
+        return render_template("safety_result.html", safety={"status": result["safety"]},
+                               results_view=True, approved_visit=result.get("approved_visit"),
+                               prescription_fields=PRESCRIPTION_FIELDS)
+    return render_template("patient_screening_results.html", result=result,
+                           prescription_fields=PRESCRIPTION_FIELDS)
+
+
 # Screening workflow routing and durable progress
 
 def workflow_rpc(function, encounter_id, **params):
@@ -1426,6 +1607,8 @@ def workflow_rpc(function, encounter_id, **params):
 def activate_workflow(encounter_id, owner=None):
     """Bind encounter_id and optional owner to the signed Flask session and clear prior encounter state."""
     session["encounter_id"] = encounter_id
+    session.pop("active_guest_intake_id", None)
+    session.pop("resume_guest_after_login", None)
     if owner:
         session["patient_encounter_owner"] = owner
     else:
@@ -1437,7 +1620,8 @@ def activate_workflow(encounter_id, owner=None):
 def save_workflow_step(step, data):
     """Return the workflow RPC result after persisting step and data for the active encounter."""
     try:
-        return workflow_rpc("save_screening_step", g.workflow["encounter_id"], p_step=step, p_data=data)
+        return workflow_rpc("save_owned_screening_step", g.workflow["encounter_id"],
+                            p_step=step, p_data=data, p_expected_owner=g.workflow["owner"])
     except Exception:
         abort(503, "We couldn’t save this step. Please try again.")
 
@@ -1494,16 +1678,27 @@ def read_intake():
     sex = request.form.get("sex_assigned_at_birth")
     if sex not in SEX_ASSIGNED_AT_BIRTH:
         abort(400, "Select an option for sex assigned at birth.")
-    return {"first_name": first_name, "last_name": last_name, "age": age, "sex_assigned_at_birth": sex}
+    try:
+        allergies = read_drug_allergies(request.form)
+    except ValueError as error:
+        abort(400, str(error))
+    if request.form.get("allergies_current") != "1":
+        abort(400, "Confirm that your drug allergy information is current.")
+    return {"first_name": first_name, "last_name": last_name, "age": age,
+            "sex_assigned_at_birth": sex, "drug_allergies": allergies}
 
 
 @app.post("/submit")
 def submit():
     """Create or reuse the guest encounter for the current signed form ID and redirect to its screening step."""
-    intake = read_intake()
+    reason = visit_reason()
     request_id = session.get("guest_intake_id")
     if not request_id or request.form.get("guest_intake_id") != request_id:
         abort(409, "Open the current guest screening form and try again.")
+    if reason != "uti":
+        return render_template("intake.html", patient_signed_in=current_patient() is not None,
+                               guest_intake_id=request_id, selected_reason=reason, unsupported_reason=True)
+    intake = read_intake()
     try:
         encounter_id = supabase.rpc("start_guest_screening", {
             "p_request_id": request_id, **{f"p_{field}": value for field, value in intake.items()},
@@ -1513,6 +1708,7 @@ def submit():
     if not encounter_id:
         abort(503, "We couldn’t save your intake. Please try again.")
     activate_workflow(encounter_id)
+    session["active_guest_intake_id"] = request_id
     return redirect(url_for("resume_screening"), code=303)
 
 
@@ -1531,7 +1727,8 @@ def workflow_intake():
     """Display or update the active encounter’s intake before returning to safety screening."""
     if request.method == "GET":
         return render_template("intake.html", editing=True,
-                               patient_signed_in=bool(g.workflow["owner"]), **g.workflow["intake"])
+                               patient_signed_in=bool(g.workflow["owner"]),
+                               drug_allergies=g.workflow.get("drug_allergies"), **g.workflow["intake"])
     if not save_workflow_step("intake", read_intake()):
         return redirect(url_for("resume_screening"), code=303)
     return redirect(url_for("questionnaire"), code=303)
@@ -1595,11 +1792,48 @@ def uti_symptoms():
     return redirect(url_for("history"), code=303)
 
 
+@app.post("/patient/continue-guest-screening")
+def patient_continue_guest_screening():
+    """Bind only the active guest screening from this signed browser session."""
+    patient = current_patient()
+    if not patient:
+        return redirect(url_for("patient_login"), code=303)
+    encounter_id = session.get("encounter_id")
+    owner = session.get("patient_encounter_owner")
+    if encounter_id and owner == str(patient.id):
+        return redirect(url_for("resume_screening"), code=303)
+    request_id = session.get("active_guest_intake_id") or session.get("guest_intake_id")
+    if not encounter_id or not request_id or owner:
+        abort(409, "There is no guest screening to continue in this browser.")
+    try:
+        claimed = workflow_rpc("claim_guest_screening", encounter_id,
+                               p_guest_request_id=request_id, p_patient_user_id=str(patient.id))
+    except Exception:
+        return render_template("guest_screening_sign_in.html", patient=patient,
+                               error="We couldn’t transfer this screening. Please try again."), 503
+    if not claimed:
+        return render_template("guest_screening_sign_in.html", patient=patient,
+                               error="This screening can no longer be transferred. Start a new screening from your dashboard.",
+                               transfer_unavailable=True), 409
+    activate_workflow(encounter_id, str(patient.id))
+    return redirect(url_for("resume_screening"), code=303)
+
+
+def guest_screening_sign_in():
+    """Offer sign-in or explicit continuation while preserving screening progress."""
+    patient = current_patient()
+    if not patient:
+        session["resume_guest_after_login"] = True
+    return render_template("guest_screening_sign_in.html", patient=patient)
+
+
 @app.get("/history")
 def history():
     """Render the interview controls after safety and symptom gates, including whether saved answers exist."""
     if not safety_cleared() or not symptoms_complete():
         return redirect(url_for("resume_screening"), code=303)
+    if not g.workflow["owner"]:
+        return guest_screening_sign_in()
     return render_template("history.html", interview_started=g.workflow["interview_started"])
 
 
@@ -1610,6 +1844,8 @@ def submission():
         not safety_cleared() or not symptoms_complete() or not g.workflow["interview_started"]
     ):
         return redirect(url_for("resume_screening"), code=303)
+    if not g.workflow["submitted"] and not g.workflow["owner"]:
+        return guest_screening_sign_in()
     return render_template("submission.html", submitted=g.workflow["submitted"], owner=g.workflow["owner"])
 
 

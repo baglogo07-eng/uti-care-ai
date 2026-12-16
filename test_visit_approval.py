@@ -24,6 +24,7 @@ class VisitApprovalTests(AuthTestCase):
         self.details = {"review": None, "safety": "CONTINUE",
                         "ai_note": {"hpi": "Fictional AI draft"}}
         self.summary = None
+        self.results = None
         self.calls = []
         self.allowed = True
         self.save_error = None
@@ -35,9 +36,13 @@ class VisitApprovalTests(AuthTestCase):
             raise APIError({"code": "42501", "message": "Fictional private database error"})
         if name == "save_clinician_visit_review" and self.save_error:
             raise self.save_error
+        if (name == "approve_clinician_visit_review" and self.details.get("review")
+                and self.details["review"]["decision"] == "simulated_prescription"
+                and not params["p_allergies_reviewed"]):
+            raise APIError({"code": "22023", "message": "Acknowledge the drug allergy review before approving"})
         values = {"clinician_visit_review": self.details, "save_clinician_visit_review": REVISION,
                   "approve_clinician_visit_review": True,
-                  "patient_approved_visit": self.summary}
+                  "patient_approved_visit": self.summary, "patient_screening_results": self.results}
         return Mock(execute=Mock(return_value=SimpleNamespace(data=values[name])))
 
     def staff_sign_in(self, role="clinician"):
@@ -56,7 +61,7 @@ class VisitApprovalTests(AuthTestCase):
 
     def post(self, **data):
         """Submit supplied fields through the fixture’s form endpoint with a valid CSRF token."""
-        return self.browser.post(REVIEW, base_url=BASE_URL, data={"csrf_token": self.csrf_token("/"), **data})
+        return self.browser.post(REVIEW, base_url=BASE_URL, data={"csrf_token": self.csrf_token("/"), "allergy_status": "unknown", **data})
 
     def test_hosted_decision_form_shows_human_editing_and_no_prescription_option(self):
         """Verify that hosted decision form shows human editing and no prescription option."""
@@ -127,7 +132,7 @@ class VisitApprovalTests(AuthTestCase):
         self.assertEqual(self.post(action="approve", revision_id=REVISION).status_code, 400)
         self.assertEqual(self.post(action="approve", revision_id=REVISION, approved="1").status_code, 303)
         self.assertEqual(self.calls[-1], ("approve_clinician_visit_review", {
-            "p_encounter_id": ENCOUNTER_ID, "p_revision_id": REVISION, "p_approved": True,
+            "p_encounter_id": ENCOUNTER_ID, "p_revision_id": REVISION, "p_approved": True, "p_allergies_reviewed": False,
         }))
 
     def test_escalated_form_offers_only_escalation(self):
@@ -160,9 +165,17 @@ class VisitApprovalTests(AuthTestCase):
         self.assertEqual(self.calls[-1][1]["p_patient_directions"], "Fictional follow-up")
         self.details["review"] = {"revision_id": REVISION, "decision": "simulated_prescription",
                                   "prescription": prescription, "patient_summary": "Fictional summary",
+                                  "drug_allergies": {"status": "unknown", "medications": [], "verified": False},
                                   "edited_note": {name: "" for name, _ in self.module.REVIEW_NOTE_FIELDS}}
         page = self.browser.get(REVIEW, base_url=BASE_URL).data
         self.assertIn(b"Approve &amp; Complete Visit", page)
+        self.assertIn(b"reviewed the Drug Allergies section", page)
+        refused = self.post(action="approve", revision_id=REVISION, approved="1")
+        self.assertEqual(refused.status_code, 400)
+        self.assertIn(b"Acknowledge the drug allergy review", refused.data)
+        self.assertEqual(self.post(action="approve", revision_id=REVISION, approved="1",
+                                   allergies_reviewed="1").status_code, 303)
+        self.assertTrue(self.calls[-1][1]["p_allergies_reviewed"])
         for value in prescription.values():
             self.assertIn(value.encode(), page)
         self.summary = {"summary": "Fictional approved summary", "decision": "simulated_prescription",
@@ -250,3 +263,53 @@ class VisitApprovalTests(AuthTestCase):
         self.assertIn(b"Fictional approved summary", response.data)
         self.assertIn(b"Non-dispensable", response.data)
         self.assertNotIn(b"Fictional private note", response.data)
+
+    def test_drug_allergies_visible_and_clinical_edits_are_structured(self):
+        self.staff_sign_in()
+        self.details["drug_allergies"] = {"status": "known", "medications": ["Fictional A", "Fictional B"]}
+        page = self.browser.get(REVIEW, base_url=BASE_URL).data
+        self.assertLess(page.index(b"Medication Allergies"), page.index(b"Review and edit SOAP note"))
+        self.assertIn(b"Patient-reported", page)
+        self.assertIn(b"Fictional B", page)
+        draft_box = page.split(b'View original AI SOAP draft', 1)[1].split(b'</details>', 1)[0]
+        for value in (b'Drug Allergies', b'From intake', b'Fictional A', b'Fictional B'):
+            self.assertIn(value, draft_box)
+        response = self.post(action="save_review", decision="no_prescription", patient_summary="Demo summary",
+                             allergy_status="known", allergy_medications="Fictional C", allergy_verified="1")
+        self.assertEqual(response.status_code, 303)
+        self.assertEqual(self.calls[-1][1]["p_drug_allergies"], {
+            "status": "known", "medications": ["Fictional C"], "verified": True,
+        })
+
+    def test_results_require_patient_session_and_render_only_approved_details(self):
+        path = SUMMARY.replace("/summary", "/results")
+        self.assertEqual(self.browser.get(path, base_url=BASE_URL).location, "/patient/login")
+        self.patient_sign_in()
+        self.assertEqual(self.browser.get(path, base_url=BASE_URL).status_code, 404)
+        self.results = {"reason": "uti", "created_at": "2026-12-16T12:00:00Z",
+                        "status": "submitted", "safety": "CONTINUE", "approved_visit": None,
+                        "ai_note": "Private fictional draft"}
+        page = self.browser.get(path, base_url=BASE_URL).data
+        self.assertIn(b"Awaiting clinician review", page)
+        self.assertIn(b"2026-12-16", page)
+        self.assertIn(b"Urinary tract infection", page)
+        self.assertNotIn(b"Private fictional draft", page)
+        self.results.update(status="completed", approved_visit={
+            "decision": "simulated_prescription", "approved_at": "2026-12-16T12:00:00Z",
+            "summary": "Fictional approved summary", "directions": "Fictional follow-up",
+            "prescription": {"item": "Fictional medication"},
+        })
+        page = self.browser.get(path, base_url=BASE_URL).data
+        for label in (b"Fictional approved summary", b"Fictional follow-up", b"Fictional medication",
+                      b"Demonstration Only", b"Visit completed"):
+            self.assertIn(label, page)
+
+    def test_stopped_results_show_safety_guidance_without_submission(self):
+        self.patient_sign_in()
+        path = SUMMARY.replace("/summary", "/results")
+        for safety, heading in (("URGENT", b"Prompt Medical Evaluation Recommended"),
+                                ("EMERGENCY", b"Emergency Medical Evaluation")):
+            self.results = {"safety": safety, "status": "screening_stopped", "approved_visit": None}
+            page = self.browser.get(path, base_url=BASE_URL).data
+            self.assertIn(heading, page)
+            self.assertNotIn(b"Submit Screening", page)

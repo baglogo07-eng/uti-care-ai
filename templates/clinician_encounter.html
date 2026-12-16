@@ -123,6 +123,9 @@
 
     <section class="panel">
         <h2>AI-Generated SOAP Note</h2>
+        {% with soap_allergies=encounter.drug_allergies, allergy_source='Patient-reported · From intake' if encounter.drug_allergies else 'Not documented at intake' %}
+        {% include 'soap_drug_allergies.html' %}
+        {% endwith %}
 
         {% if note %}
             <p class="muted">

@@ -53,6 +53,12 @@
             <button type="submit">{{ {'login': 'Sign in', 'register': 'Create account', 'confirm': 'Confirm email'}[mode] }}</button>
         </form>
 
+        {% if mode in ('login', 'register') and google_enabled %}
+        <form method="post" action="{{ url_for('patient_google_start') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="button-secondary" type="submit">Continue with Google</button>
+        </form>
+        {% endif %}
         <div class="patient-auth-links">
             {% if mode == 'login' %}
             <a href="{{ url_for('patient_forgot_password') }}">Forgot Password?</a>

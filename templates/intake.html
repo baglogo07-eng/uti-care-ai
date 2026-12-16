@@ -6,6 +6,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Patient Intake | U Screen</title>
     {% include 'brand_head.html' %}
+    <script src="{{ url_for('static', filename='js/drug_allergies.js') }}" defer></script>
+    {% if not editing %}<script src="{{ url_for('static', filename='js/intake_reason.js') }}" defer></script>{% endif %}
 </head>
 <body>
     {% include 'screening_header.html' %}
@@ -68,6 +70,20 @@
         <input type="hidden" name="intake_request_id" value="{{ intake_request_id }}">
         {% endif %}
 
+        {% if not editing %}
+        <label for="visit-reason">What brings you in today?</label>
+        <select id="visit-reason" name="visit_reason" required>
+            {% for value, label in visit_reasons.items() %}
+            <option value="{{ value }}" {% if (selected_reason or 'uti') == value %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+        </select>
+        <p id="unavailable-pathway" class="patient-auth-notice" role="status" {% if not unsupported_reason %}hidden{% endif %}>This screening pathway is not yet available. You can choose UTI to continue with the available screening.</p>
+        {% endif %}
+        {% if intake_request_id %}
+        <p>Confirm the details below for this visit. <a href="{{ url_for('patient_profile') }}">Update your saved profile</a> for future visits.</p>
+        {% endif %}
+        <fieldset class="intake-demographics" id="intake-demographics">
+        <legend>About you</legend>
         <label for="first_name">First name</label>
         <input type="text" id="first_name" name="first_name" value="{{ first_name | default('') }}"
                maxlength="200" required>
@@ -87,7 +103,9 @@
             {% endfor %}
         </select>
 
+        {% include 'drug_allergy_fields.html' %}
         <button type="submit">{{ 'Continue' if intake_request_id or editing else 'Continue as guest' }}</button>
+        </fieldset>
     </form>
     </section>
 </main>

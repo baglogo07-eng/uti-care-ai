@@ -156,11 +156,13 @@ class PatientAuthTests(AuthTestCase):
             "csrf_token": csrf,
             "first_name": "Fictional", "last_name": "Patient", "age": "34",
             "guest_intake_id": guest_intake_id, "sex_assigned_at_birth": "female",
+            "allergy_status": "unknown", "allergies_current": "1",
         })
         self.assertEqual((response.status_code, response.location), (303, "/screening/resume"))
         self.database.rpc.assert_called_once_with("start_guest_screening", {
             "p_request_id": guest_intake_id, "p_first_name": "Fictional",
             "p_last_name": "Patient", "p_age": 34, "p_sex_assigned_at_birth": "female",
+            "p_drug_allergies": {"status": "unknown", "medications": []},
         })
         self.password_auth.get_user.assert_not_called()
         self.password_auth.sign_in_with_password.assert_not_called()
@@ -292,7 +294,7 @@ class PatientDashboardTests(AuthTestCase):
             csrf = state["csrf_token"]
         return {"csrf_token": csrf, "intake_request_id": key,
                 "first_name": "Fictional", "last_name": "Patient", "age": "33",
-                "sex_assigned_at_birth": "prefer_not_to_answer"}
+                "sex_assigned_at_birth": "prefer_not_to_answer", "allergy_status": "unknown", "allergies_current": "1"}
 
     def test_guest_and_staff_cannot_open_patient_dashboard_or_owned_intake(self):
         """Verify that guest and staff cannot open patient dashboard or owned intake."""
@@ -321,9 +323,9 @@ class PatientDashboardTests(AuthTestCase):
         self.assertIn(b"2026-11-30", response.data)
         self.assertNotIn(b"fictional private draft", response.data)
         self.patient_db.postgrest.auth.assert_called_once_with(FICTIONAL_SESSION.access_token)
-        self.patient_db.table.assert_called_once_with("encounters")
-        self.patient_db.table.return_value.select.assert_called_once_with("encounter_id, created_at, visit_status")
-        self.patient_db.table.return_value.select.return_value.eq.assert_called_once_with("patient_user_id", PATIENT_ID)
+        self.assertEqual([call.args for call in self.patient_db.table.call_args_list], [("encounters",), ("patient_profiles",)])
+        self.patient_db.table.return_value.select.assert_any_call("encounter_id, created_at, visit_status")
+        self.patient_db.table.return_value.select.return_value.eq.assert_any_call("patient_user_id", PATIENT_ID)
         self.database.table.assert_not_called()
 
     def test_empty_dashboard_and_intake_link_do_not_create_encounters(self):
@@ -352,6 +354,7 @@ class PatientDashboardTests(AuthTestCase):
             self.assertEqual(call.args, ("start_patient_encounter", {
                 "p_request_id": form["intake_request_id"], "p_first_name": "Fictional",
                 "p_last_name": "Patient", "p_age": 33, "p_sex_assigned_at_birth": "prefer_not_to_answer",
+                "p_drug_allergies": {"status": "unknown", "medications": []},
             }))
         with self.browser.session_transaction(base_url=BASE_URL) as state:
             self.assertEqual(state["encounter_id"], ENCOUNTER_ID)

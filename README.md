@@ -26,7 +26,7 @@ python -m pip install -r requirements.txt
 cp .env.example .env
 ```
 
-Fill in `.env` using [the setup guide](docs/REVIEW_SETUP.md). It explains the required Supabase base schema, migration order, and Auth setup. Generate your own Flask signing secret with `python -c "import secrets; print(secrets.token_hex(32))"`. Keep the resulting value in your local `.env`.
+Fill in `.env` using [the setup guide](docs/REVIEW_SETUP.md). It gives the verified schema bootstrap, migration order, and Auth setup for a fresh Supabase project. Generate your own Flask signing secret with `python -c "import secrets; print(secrets.token_hex(32))"`. Keep the resulting value in your local `.env`.
 
 ```sh
 python app.py
@@ -53,13 +53,13 @@ The automated suite checks application behavior, including role gates, encounter
 | `services/` | Deterministic safety rules, profile validation, and drug allergy validation |
 | `templates/` | Patient and clinician Jinja pages |
 | `static/` | Browser scripts, stylesheet, branding, and interview welcome audio |
-| `supabase/migrations/` | Incremental Supabase schema updates, authorization policies, and database functions |
+| `supabase/bootstrap.sql`, `supabase/migrations/` | Base schema and ordered Supabase updates, authorization policies, and database functions |
 | `test_*.py`, `Test_safety.py` | Route tests and standalone smoke scripts |
 | `docs/REVIEW_SETUP.md` | Reviewer environment, database, authentication, and manual walkthrough |
 
 ## Limitations and future work
 
 - Use fictional data. U Screen is a capstone prototype and has not undergone clinical validation.
-- The repository migrations depend on an existing base schema. A verified schema-only baseline is needed for an independent fresh database install.
+- Live review requires a Supabase project and separately configured Auth and provider settings.
 - Unsupported visit reasons show an availability notice. Prescriptions remain simulations, and insurance information is for demonstration.
-- Future work includes a reproducible database bootstrap, automated browser and hosted integration checks, and independent clinical assessment.
+- Future work includes automated browser and hosted integration checks, and independent clinical assessment.

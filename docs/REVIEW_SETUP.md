@@ -21,16 +21,50 @@ Keep secrets in the ignored local `.env`. Use the same loopback hostname through
 
 ## Database
 
-The repository starts with incremental changes. The original project already had these tables in the `public` schema:
+### Initialize a fresh Supabase project
 
-- `patient_id`
-- `encounters`
-- `safety_screenings`
-- `uti_symptoms`
-- `interview_messages`
-- `soap_notes`
+1. Create a dedicated Supabase test project. Keep the project database password private. Supabase provisions the managed Auth schema and database roles when it creates the project.
+2. From the repository root, run [`supabase/bootstrap.sql`](../supabase/bootstrap.sql) **first** using the new project's SQL Editor. Run it once in a project with no U Screen tables.
+3. In the same project, run the SQL files in [`supabase/migrations/`](../supabase/migrations/) **once each**, in this order. Stop at the first error and resolve it before proceeding.
 
-For the live demo, use a dedicated Supabase test project with a verified copy of the original schema. Ask the project owner for a schema-only baseline or a provisioned reviewer environment. Once the base schema is present, apply the files in [`supabase/migrations/`](../supabase/migrations/) in filename order, starting with `20261130000000_patient_dashboard.sql` and ending with `20261216000100_screening_results_drug_allergies.sql`. In an existing project, apply only migrations that are missing. Several later files replace function signatures and rely on grants and objects from earlier files.
+| Order | Migration |
+| ---: | --- |
+| 1 | `20261130000000_patient_dashboard.sql` |
+| 2 | `20261130000100_screening_progress.sql` |
+| 3 | `20261130000200_clinician_messaging.sql` |
+| 4 | `20261130000300_visit_approval.sql` |
+| 5 | `20261130000400_clinician_navigation.sql` |
+| 6 | `20261202000000_fresh_screening_and_intake.sql` |
+| 7 | `20261202000100_guest_follow_up_email.sql` |
+| 8 | `20261202000200_structured_simulated_prescription.sql` |
+| 9 | `20261202000300_visit_patient_directions.sql` |
+| 10 | `20261202000400_remove_simulation_designation.sql` |
+| 11 | `20261202000500_approved_visit_notification.sql` |
+| 12 | `20261215000000_patient_profiles_visit_reason.sql` |
+| 13 | `20261216000000_guest_screening_account_transfer.sql` |
+| 14 | `20261216000100_screening_results_drug_allergies.sql` |
+
+With `psql`, use the connection details shown in the new project's **Connect** dialog. Export `PGHOST`, `PGPORT`, `PGUSER`, `PGDATABASE`, and the connection's `PGSSLMODE` value in your terminal. Run the following from the repository root and enter the database password at the prompt.
+
+```sh
+(
+  set -- -f supabase/bootstrap.sql
+  for migration in supabase/migrations/*.sql; do
+    set -- "$@" -f "$migration"
+  done
+  psql -X -W -v ON_ERROR_STOP=1 "$@"
+)
+```
+
+Each file commits its own transaction. If a later file fails, keep track of the last completed file and resume from the failed file after resolving the issue. For an existing U Screen database, apply only the missing migrations. Finally, add the new project's keys to your local `.env` and continue with Authentication below.
+
+### What the baseline contains
+
+The six base table definitions were verified against the hosted PostgreSQL catalogs for column types, defaults, nullability, primary and foreign keys, and the symptom identity sequence. The hosted `encounters.patient_id` column has no declared foreign key. Child screening, symptom, transcript, and SOAP tables have cascading foreign keys to the encounter. The bootstrap preserves those definitions.
+
+The versioned migrations supply the application policies, additional constraints, indexes, triggers, and workflow functions. Supabase-managed Auth objects and project-specific settings are provisioned separately. The bootstrap contains schema definitions only. Create fictional patient and staff accounts through the setup below.
+
+The baseline and all 14 migrations ran in order on an isolated PostgreSQL instance with minimal Supabase Auth roles and identity fixtures. The check included row-level security flags, function grants, one fictional encounter, and denial of that encounter's results to a different patient. The complete sequence was not applied to a fresh hosted Supabase project during verification.
 
 ## Authentication
 

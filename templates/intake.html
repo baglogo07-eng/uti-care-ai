@@ -1,37 +1,113 @@
-
+{# Reuse the intake form for guests, new patient visits, and edits to the active encounter. #}
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
-    <title>Patient Intake | UTI Care AI</title>
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Patient Intake | U Screen</title>
+    {% include 'brand_head.html' %}
+    <script src="{{ url_for('static', filename='js/drug_allergies.js') }}" defer></script>
+    {% if not editing %}<script src="{{ url_for('static', filename='js/intake_reason.js') }}" defer></script>{% endif %}
 </head>
 <body>
-<div class="container">
-    <h1>Patient Intake</h1>
-    <p>Welcome to U Screen </p>
-    <p>Please complete the following information.</p>
+    {% include 'screening_header.html' %}
+<main>
+    {% if not editing and not intake_request_id %}
+    <section class="welcome-hero" aria-labelledby="welcome-heading">
+        <div class="welcome-copy">
+            <h1 id="welcome-heading">Welcome to U Screen</h1>
+            <p>Start a guided urinary symptom screening. We’ll ask a few questions and walk you through a voice interview before you submit your screening for review.</p>
+            <div class="welcome-actions">
+                <a class="button" href="#patient-intake">Start Screening</a>
+                {% if not patient_signed_in %}
+                <a class="button button-secondary" href="{{ url_for('patient_login') }}">Sign in</a>
+                <a href="{{ url_for('patient_register') }}">Create an account</a>
+                {% endif %}
+            </div>
+            <p class="muted">You can continue as a guest.</p>
+        </div>
+        <div class="welcome-art">{% include 'brand_logo.html' %}</div>
+    </section>
+    {% endif %}
+    <section class="container" aria-labelledby="patient-intake">
 
-<form action="/submit" method="POST">
+    {% set step = 1 %}{% include 'screening_progress.html' %}
+    <{% if not editing and not intake_request_id %}h2{% else %}h1{% endif %} id="patient-intake" tabindex="-1">Patient Intake</{% if not editing and not intake_request_id %}h2{% else %}h1{% endif %}>
+    <nav class="patient-intake-account" aria-label="Patient account">
+        {% if patient_signed_in %}
+        <a href="{{ url_for('patient_dashboard') }}">Patient dashboard</a>
+        <form method="post" action="{{ url_for('patient_logout') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="patient-account-link">Sign out</button>
+        </form>
+        {% else %}
+        <a href="{{ url_for('patient_login') }}">Patient sign-in</a>
+        <a href="{{ url_for('patient_register') }}">Create an account</a>
+        {% endif %}
+    </nav>
+    {% if editing %}
+    <p>Review your intake details.</p>
+    {% elif intake_request_id %}
+    <p>Enter your details to begin a new screening.</p>
+    {% else %}
+    <p>Complete this form to begin a guest screening.</p>
+    {% endif %}
+    {% if intake_error %}
+    <p class="patient-auth-error" role="alert">{{ intake_error }}</p>
+    {% endif %}
 
-<label for="first_name">First Name:</label>
-<input type="text" id="first_name" name="first_name" required>
+    {% if guest_resume %}
+    <p><a href="{{ url_for('resume_screening') }}">Resume Guest Screening</a></p>
+    {% endif %}
+    <form action="{{ url_for('workflow_intake' if editing else 'patient_intake' if intake_request_id else 'submit') }}" method="post">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+{# An edit carries the encounter ID. New visits carry a request ID used to recognize retries. #}        {% if editing %}
+        <input type="hidden" name="screening_id" value="{{ g.workflow.encounter_id }}">
+        {% elif guest_intake_id %}
+        <input type="hidden" name="guest_intake_id" value="{{ guest_intake_id }}">
+        {% endif %}
+        {% if intake_request_id %}
+        <input type="hidden" name="intake_request_id" value="{{ intake_request_id }}">
+        {% endif %}
 
-<br><br>
+        {% if not editing %}
+        <label for="visit-reason">What brings you in today?</label>
+        <select id="visit-reason" name="visit_reason" required>
+            {% for value, label in visit_reasons.items() %}
+            <option value="{{ value }}" {% if (selected_reason or 'uti') == value %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+        </select>
+        <p id="unavailable-pathway" class="patient-auth-notice" role="status" {% if not unsupported_reason %}hidden{% endif %}>This screening pathway is not yet available. You can choose UTI to continue with the available screening.</p>
+        {% endif %}
+        {% if intake_request_id %}
+        <p>Confirm the details below for this visit. <a href="{{ url_for('patient_profile') }}">Update your saved profile</a> for future visits.</p>
+        {% endif %}
+        <fieldset class="intake-demographics" id="intake-demographics">
+        <legend>About you</legend>
+        <label for="first_name">First name</label>
+        <input type="text" id="first_name" name="first_name" value="{{ first_name | default('') }}"
+               maxlength="200" required>
 
-<label for="last_name">Last Name:</label>
-<input type="text" id="last_name" name="last_name" required>
+        <label for="last_name">Last name</label>
+        <input type="text" id="last_name" name="last_name" value="{{ last_name | default('') }}"
+               maxlength="200" required>
 
-<br><br>
+        <label for="age">Age</label>
+        <input type="number" id="age" name="age" min="18" max="64" value="{{ age | default('') }}" required>
 
-<label for="age">Age:</label>
-<input type="number" id="age" name="age" min="18" max="64" required>
+        <label for="sex-assigned-at-birth">Sex assigned at birth</label>
+        <select id="sex-assigned-at-birth" name="sex_assigned_at_birth" required>
+            <option value="" disabled {% if not sex_assigned_at_birth %}selected{% endif %}>Select an option</option>
+            {% for value, label in (('male', 'Male'), ('female', 'Female'), ('prefer_not_to_answer', 'Prefer not to answer')) %}
+            <option value="{{ value }}" {% if sex_assigned_at_birth == value %}selected{% endif %}>{{ label }}</option>
+            {% endfor %}
+        </select>
 
-<br><br>
-
-<button type="submit">Continue</button>
-
+        {% include 'drug_allergy_fields.html' %}
+        <button type="submit">{{ 'Continue' if intake_request_id or editing else 'Continue as guest' }}</button>
+        </fieldset>
     </form>
-</div>
+    </section>
+</main>
 </body>
 </html>

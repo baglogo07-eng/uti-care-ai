@@ -1,0 +1,13 @@
+{# Shared display for a saved simulated prescription, including legacy directions. #}<h3>Non-dispensable — Demonstration Only</h3>
+<dl>
+    {% for name, label in prescription_fields %}
+    {% if prescription.get(name) is not none %}
+    <dt><strong>{{ label }}</strong></dt>
+    <dd class="visit-message-body">{{ prescription.get(name) }}</dd>
+    {% endif %}
+    {% endfor %}
+    {% if prescription.get('directions') %}
+    <dt><strong>Instructions</strong></dt>
+    <dd class="visit-message-body">{{ prescription.get('directions') }}</dd>
+    {% endif %}
+</dl>

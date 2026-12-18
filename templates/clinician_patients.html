@@ -1,42 +1,15 @@
-
+{# Directory rows represent encounters, so a patient can appear more than once. #}
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>U Screen | All Patients</title>
-    <link rel="stylesheet"
-          href="{{ url_for('static', filename='css/style.css') }}">
-    <style>
-        body {
-            background: #f4f7fb;
-            font-family: Arial, sans-serif;
-            color: #243247;
-        }
-        main {
-            max-width: 1000px;
-            margin: 40px auto;
-            padding: 20px;
-        }
-        .panel {
-            background: white;
-            padding: 24px;
-            border-radius: 12px;
-        }
-        table {
-            width: 100%;
-            border-collapse: collapse;
-        }
-        th, td {
-            padding: 14px;
-            border-bottom: 1px solid #e5e7eb;
-            text-align: left;
-        }
-        a { color: #087f8c; }
-    </style>
+    {% include 'brand_head.html' %}
 </head>
 <body>
-<main>
+    {% include 'clinician_nav.html' %}
+<main class="dashboard">
     <a href="{{ url_for('clinician_dashboard') }}">
         ← Back to Dashboard
     </a>
@@ -44,14 +17,14 @@
     <h1>All Patients</h1>
     <p>Recorded patient encounters</p>
 
-    <section class="panel">
+    <section class="panel table-scroll" tabindex="0" aria-label="Patient encounters">
         <table>
             <thead>
                 <tr>
-                    <th>Patient</th>
-                    <th>Age</th>
-                    <th>Encounter</th>
-                    <th>Record</th>
+                    <th scope="col">Patient</th>
+                    <th scope="col">Age</th>
+                    <th scope="col">Encounter</th>
+                    <th scope="col">Record</th>
                 </tr>
             </thead>
             <tbody>

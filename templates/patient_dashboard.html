@@ -1,0 +1,81 @@
+{# Visit actions depend on stored status and available unread counts. #}<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Patient dashboard | U Screen</title>
+    {% include 'brand_head.html' %}
+</head>
+<body class="patient-auth-page">
+    <header class="patient-auth-header">
+        <a href="{{ url_for('patient_dashboard') }}">{% include 'brand_mark.html' %}</a>
+        <a href="{{ url_for('patient_profile') }}">My Profile</a>
+        <form class="patient-dashboard-logout" method="post" action="{{ url_for('patient_logout') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button class="patient-account-link" type="submit">Sign out</button>
+        </form>
+    </header>
+
+    <main class="patient-dashboard">
+        <section class="patient-dashboard-welcome">
+            <h1>{% if first_name is string and first_name | trim %}Welcome, {{ first_name | trim | truncate(48, true) }}{% else %}Welcome to U Screen{% endif %}</h1>
+            <p>Start a screening or check the status of a previous visit.</p>
+            <a class="patient-dashboard-start" href="{{ url_for('patient_intake') }}">Start New Screening</a>
+            {% if profile_missing %}<p class="patient-auth-notice">Save your demographics once in <a href="{{ url_for('patient_profile') }}">My Profile</a> to prefill future screenings.</p>{% endif %}
+            {% if has_guest_screening %}<p><a href="{{ url_for('resume_screening') }}">Continue this browser’s guest screening</a></p>{% endif %}
+        </section>
+
+        <section class="patient-dashboard-visits" aria-labelledby="patient-visit-heading">
+            <h2 id="patient-visit-heading">Visit history</h2>
+            {% if unavailable %}
+            <p class="patient-auth-error" role="alert">We couldn’t load your screenings. Please try again.</p>
+            {% elif encounters %}
+            {% set statuses = {
+                'in_progress': 'In progress',
+                'screening_stopped': 'Screening stopped',
+                'submitted': 'Submitted',
+                'awaiting_patient': 'Awaiting patient',
+                'completed': 'Completed'
+            } %}
+            <ul class="visit-card-grid">
+                {% for encounter in encounters %}
+                <li class="visit-card">
+                    <div class="visit-card-heading">
+                        <h3>Screening <time datetime="{{ encounter.created_at }}">{{ encounter.created_at[:10] }}</time> <small>UTC</small></h3>
+                            <span class="patient-visit-status patient-visit-status-{{ encounter.visit_status }}">
+                                {{ statuses.get(encounter.visit_status, 'Unavailable') }}
+                            </span>
+                    </div>
+                    <div class="visit-actions">
+                            {% if encounter.visit_status == 'in_progress' %}
+                            <a href="{{ url_for('patient_resume', encounter_id=encounter.encounter_id) }}">Resume Screening</a>
+                            {% endif %}
+                            <a href="{{ url_for('patient_screening_results', encounter_id=encounter.encounter_id) }}">Screening results</a>
+                            {% if unread is defined and unread is not none and encounter.visit_status in
+                                ('submitted', 'awaiting_patient', 'screening_stopped', 'completed') %}
+                            <a href="{{ url_for('patient_messages', encounter_id=encounter.encounter_id) }}">
+                                {% if unread.get(encounter.encounter_id) %}
+                                {{ unread[encounter.encounter_id] }} unread
+                                {% else %}
+                                View messages
+                                {% endif %}
+                            </a>
+                            {% endif %}
+                    </div>
+                </li>
+                {% endfor %}
+            </ul>
+            {% else %}
+            <p class="empty-state">No screenings to show.</p>
+            {% endif %}
+
+            {% if not unavailable and (page > 1 or has_next_page) %}
+            <nav class="patient-dashboard-pages" aria-label="Screening history pages">
+                {% if page > 1 %}<a href="{{ url_for('patient_dashboard', page=page - 1) }}">Previous page</a>{% endif %}
+                {% if has_next_page %}<a href="{{ url_for('patient_dashboard', page=page + 1) }}">Next page</a>{% endif %}
+            </nav>
+            {% endif %}
+        </section>
+    </main>
+</body>
+</html>

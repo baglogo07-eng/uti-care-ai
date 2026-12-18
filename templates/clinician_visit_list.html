@@ -1,0 +1,56 @@
+{# Inbox and completed visits share paging controls and select different result fields. #}<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>{{ 'Messages' if is_inbox else 'Completed Visits' }} | U Screen</title>
+    {% include 'brand_head.html' %}
+</head>
+<body class="patient-auth-page">
+    {% include 'clinician_nav.html' %}
+    <main class="patient-dashboard">
+        <section class="patient-dashboard-visits">
+            <h1>{{ 'Messages' if is_inbox else 'Completed Visits' }}</h1>
+            {% if unavailable %}
+            <p class="patient-auth-error" role="alert">
+                This list is unavailable. If the clinician navigation migration was just applied, reload the page.
+            </p>
+            {% elif visits %}
+            {% set statuses = {'submitted': 'Submitted', 'awaiting_patient': 'Awaiting patient',
+                               'screening_stopped': 'Screening stopped', 'completed': 'Completed'} %}
+            <ul class="clinician-visit-list">
+                {% for visit in visits %}
+                <li>
+                    <div>
+                        <strong>{{ visit.first_name or 'Patient' }} {{ visit.last_name or '' }}</strong>
+                        {% if is_inbox %}
+                        <span>{{ statuses.get(visit.visit_status, 'Status unavailable') }}</span>
+                        {% if visit.last_message_at %}
+                        <span>Last message <time datetime="{{ visit.last_message_at }}">{{ visit.last_message_at[:16] | replace('T', ' ') }} UTC</time></span>
+                        {% endif %}
+                        {% if visit.unread_count %}<strong>{{ visit.unread_count }} unread</strong>{% endif %}
+                        {% else %}
+                        <span>Approved <time datetime="{{ visit.approved_at }}">{{ visit.approved_at[:16] | replace('T', ' ') }} UTC</time></span>
+                        <span>{{ 'Simulated prescription · Non-dispensable' if visit.decision == 'simulated_prescription' else 'No prescription' }}</span>
+                        {% endif %}
+                    </div>
+                    <a class="visit-action" href="{{ url_for('clinician_messages' if is_inbox else 'clinician_review',
+                                                            encounter_id=visit.encounter_id) }}">
+                        {{ 'Open thread' if is_inbox else 'View approved visit' }}
+                    </a>
+                </li>
+                {% endfor %}
+            </ul>
+            {% else %}
+            <p class="empty-state">{{ 'No assigned conversations to show.' if is_inbox else 'No assigned visits have been completed.' }}</p>
+            {% endif %}
+            {% if not unavailable and (page > 1 or has_next) %}
+            <nav class="patient-dashboard-pages" aria-label="Visit list pages">
+                {% if page > 1 %}<a href="{{ url_for(request.endpoint, page=page - 1) }}">Previous page</a>{% endif %}
+                {% if has_next %}<a href="{{ url_for(request.endpoint, page=page + 1) }}">Next page</a>{% endif %}
+            </nav>
+            {% endif %}
+        </section>
+    </main>
+</body>
+</html>

@@ -1,0 +1,23 @@
+<fieldset class="drug-allergy-fields">
+    <legend>Drug Allergies</legend>
+    {% if intake_request_id and drug_allergies %}
+    <p>Please confirm these saved allergies are current for this screening.</p>
+    {% endif %}
+    <label for="allergy-status">Drug allergy status</label>
+    <select id="allergy-status" name="allergy_status" required>
+        <option value="">Select a status</option>
+        {% for value, label in allergy_labels.items() %}
+        <option value="{{ value }}" {% if drug_allergies and drug_allergies.status == value %}selected{% endif %}>{{ label }}</option>
+        {% endfor %}
+    </select>
+    <div id="allergy-medication-fields">
+        <label for="allergy-medications">Medication names, one per line</label>
+        <textarea id="allergy-medications" name="allergy_medications" rows="3" maxlength="3020">{{ drug_allergies.medications | join('\n') if drug_allergies else '' }}</textarea>
+    </div>
+    {% if not clinician_allergies %}
+    <label class="visit-check"><input type="checkbox" name="allergies_current" value="1" required> I confirm this is my current drug allergy information.</label>
+    {% endif %}
+    {% if clinician_allergies %}
+    <label class="visit-check"><input type="checkbox" name="allergy_verified" value="1" {% if drug_allergies.verified %}checked{% endif %}> I clinically verified this allergy information.</label>
+    {% endif %}
+</fieldset>

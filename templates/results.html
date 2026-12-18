@@ -1,13 +1,18 @@
-
+{# Legacy standalone intake result template. #}
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Intake Submitted</title>
+    {% include 'brand_head.html' %}
 </head>
 <body>
+    {% include 'screening_header.html' %}
+<main class="container">
     <h1>Intake Submitted!</h1>
     <p>Age: {{ age }}</p>
     <p>Symptoms: {{ symptoms }}</p>
+</main>
 </body>
 </html>

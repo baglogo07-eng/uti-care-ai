@@ -1,0 +1,14 @@
+<section aria-labelledby="approved-summary">
+    <h2 id="approved-summary">Clinician-approved visit summary</h2>
+    <p class="visit-message-body">{{ visit.summary }}</p>
+    {% if visit.directions %}
+    <h3>Clinician instructions and follow-up</h3>
+    <p class="visit-message-body">{{ visit.directions }}</p>
+    {% endif %}
+    {% if visit.prescription %}
+    {% set prescription = visit.prescription %}
+    {% include 'simulated_prescription.html' %}
+    {% elif visit.decision == 'no_prescription' %}
+    <p>No prescription recorded.</p>
+    {% endif %}
+</section>

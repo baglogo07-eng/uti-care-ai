@@ -1,0 +1,29 @@
+{# Offer a separate assignment action to administrators when encounter review is denied. #}<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Visit review access | U Screen</title>
+    {% include 'brand_head.html' %}
+</head>
+<body class="patient-auth-page">
+    {% include 'clinician_nav.html' %}
+    <main class="patient-auth-card">
+        <h1>Visit review access</h1>
+        <p>The assigned clinician can review and approve a submitted or stopped screening.</p>
+        {% if is_admin %}
+        <form method="post" action="{{ url_for('clinician_assignment', encounter_id=encounter_id) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="return_to" value="review">
+            <p>Assigning yourself replaces any existing clinician assignment for this visit.</p>
+            <button type="submit" name="assign_to_me" value="1">Assign to me and open review</button>
+        </form>
+        {% else %}
+        <p>Ask a U Screen admin to assign this visit to your clinician account.</p>
+        {% endif %}
+        <div class="patient-auth-links">
+            <a href="{{ url_for('clinician_encounter', encounter_id=encounter_id) }}">Back to encounter</a>
+        </div>
+    </main>
+</body>
+</html>

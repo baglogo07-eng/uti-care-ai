@@ -1,0 +1,36 @@
+{# Render only the approved patient-safe projection returned by the database. #}<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Approved visit summary | U Screen</title>
+    {% include 'brand_head.html' %}
+</head>
+<body class="patient-auth-page">
+    <header class="patient-auth-header">
+        <a href="{{ url_for('patient_dashboard') }}">{% include 'brand_mark.html' %}</a>
+    </header>
+    <main class="patient-dashboard">
+        <section class="patient-dashboard-welcome">
+            <a href="{{ url_for('patient_dashboard') }}">Back to patient dashboard</a>
+            <h1>Approved visit summary</h1>
+            <p>{{ 'Escalation documented' if visit.decision == 'escalation' else 'Visit completed' }}</p>
+            <p>Approved at <time datetime="{{ visit.approved_at }}">{{ visit.approved_at }}</time></p>
+        </section>
+        <section class="patient-dashboard-visits">
+            <h2>Summary from your clinician</h2>
+            <p class="visit-message-body">{{ visit.summary }}</p>
+            {% if visit.directions %}
+            <h2>Directions to Patient</h2>
+            <p class="visit-message-body">{{ visit.directions }}</p>
+            {% endif %}
+            {% if visit.prescription %}
+            {% set prescription = visit.prescription %}
+            {% include 'simulated_prescription.html' %}
+            {% elif visit.decision == 'no_prescription' %}
+            <p>No prescription recorded.</p>
+            {% endif %}
+        </section>
+    </main>
+</body>
+</html>

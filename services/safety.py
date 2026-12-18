@@ -1,3 +1,4 @@
+"""Evaluate the prototype’s structured safety questionnaire."""
 
 # These question IDs must match the IDs in app.py.
 
@@ -17,11 +18,10 @@ URGENT_FLAGS = {
 
 
 def evaluate_safety(answers):
-    """
-    Evaluate structured safety answers.
+    """Return the safety status and sorted warning IDs for a Yes/No answer mapping.
 
-    Returns a status and the question IDs that caused it.
-    These are provisional rules for fictional patients.
+    Raise ValueError if a required answer is missing or invalid. Emergency flags
+    take priority over urgent flags. The function performs no I/O.
     """
 
     emergency = []
@@ -30,13 +30,13 @@ def evaluate_safety(answers):
     all_questions =  EMERGENCY_FLAGS | URGENT_FLAGS
 
 
-# require a yes or no for every safety question.
+    # Require complete answers before deriving any safety outcome.
     for question in all_questions:
         if answers.get(question) not in ("Yes", "No"):
             raise ValueError(
                 f"Missing or invalid safety answer: {question}"
             )
-# Check each patient's answers.
+    # Collect the triggering IDs separately so the caller can inspect both groups.
 
     for question in all_questions:
         if answers[question] == "Yes":

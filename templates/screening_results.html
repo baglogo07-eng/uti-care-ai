@@ -1,11 +1,15 @@
-
+{# Legacy standalone screening response summary. #}
 <!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Screening Received</title>
+    {% include 'brand_head.html' %}
 </head>
 <body>
+    {% include 'screening_header.html' %}
+<main class="container">
     <h1>Screening Responses Received</h1>
 
     <p>These responses have not yet been clinically evaluated.</p>
@@ -31,5 +35,6 @@
     {% endfor %}
 </ul>
 
+</main>
 </body>
 </html>

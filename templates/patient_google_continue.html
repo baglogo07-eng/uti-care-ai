@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Continue to Google | U Screen</title>
+    {% include 'brand_head.html' %}
+    <script src="{{ url_for('static', filename='js/google_continue.js') }}" defer></script>
+</head>
+<body class="patient-auth-page">
+    <main class="patient-auth-card">
+        <h1>Continue to Google</h1>
+        <p><a id="google-authorize" class="button" href="{{ authorize_url }}">Open Google sign-in</a></p>
+    </main>
+</body>
+</html>

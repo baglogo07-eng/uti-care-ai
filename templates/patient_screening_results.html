@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Screening results | U Screen</title>
+    {% include 'brand_head.html' %}
+</head>
+<body>
+    {% include 'screening_header.html' %}
+    <main class="container">
+        <a href="{{ url_for('patient_dashboard') }}">Back to patient dashboard</a>
+        <h1>Screening results</h1>
+        <dl>
+            <dt>Reason for visit</dt><dd>{{ visit_reasons.get(result.reason, 'Not documented') }}</dd>
+            <dt>Encounter date</dt><dd><time datetime="{{ result.created_at }}">{{ result.created_at[:10] }}</time> UTC</dd>
+            <dt>Status</dt><dd>{{ {'in_progress': 'In progress', 'submitted': 'Awaiting clinician review',
+                                   'awaiting_patient': 'Clinician is waiting for your response',
+                                   'completed': 'Visit completed'}.get(result.status, 'Screening stopped') }}</dd>
+        </dl>
+        {% if result.approved_visit %}
+        {% set visit = result.approved_visit %}
+        <p>Approved at <time datetime="{{ visit.approved_at }}">{{ visit.approved_at }}</time>.</p>
+        {% include 'approved_visit_details.html' %}
+        {% elif result.status in ('submitted', 'awaiting_patient') %}
+        <p>Your screening information was submitted. A clinician will review it and may contact you through your patient portal for follow-up.</p>
+        <p>Check your visit messages for updates.</p>
+        {% elif result.status == 'in_progress' %}
+        <p>This screening is still in progress.</p>
+        {% endif %}
+        {% if result.status in ('in_progress', 'submitted', 'awaiting_patient') %}
+        <p class="safety-indicator">If you need urgent care, seek medical help instead of waiting for a portal update. Call local emergency services if you are experiencing an emergency.</p>
+        {% endif %}
+    </main>
+</body>
+</html>

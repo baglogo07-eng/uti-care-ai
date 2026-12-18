@@ -1,0 +1,183 @@
+{# Separate the editable draft, the saved revision awaiting approval, and the signed decision. #}<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Visit review | U Screen</title>
+    <script src="{{ url_for('static', filename='js/visit_review.js') }}" defer></script>
+    {% include 'brand_head.html' %}
+    <script src="{{ url_for('static', filename='js/drug_allergies.js') }}" defer></script>
+</head>
+<body class="patient-auth-page">
+    {% include 'clinician_nav.html' %}
+    {% set review = details.review or {} %}
+    {% set editor = form_review or review %}
+    {% set escalated = details.safety in ('URGENT', 'EMERGENCY', 'ESCALATION_REQUIRED') %}
+    {% set labels = {'no_prescription': 'Do Not Prescribe Medication',
+        'simulated_prescription': 'Prescribe Medication', 'escalation': 'Document escalation'} %}
+    {% set review_url = url_for('clinician_review', encounter_id=encounter_id) %}
+    <main class="patient-dashboard">
+        <section class="patient-dashboard-welcome">
+            <a href="{{ url_for('clinician_encounter', encounter_id=encounter_id) }}">Back to encounter</a>
+            <h1>{{ 'Document escalation' if escalated else 'Prescription & Complete Visit' }}</h1>
+            {% if not review.approved_at and (details.safety == 'CONTINUE' or escalated) %}
+            <a href="#soap-review">Review AI SOAP draft and edit note</a>
+            {% endif %}
+            <p class="safety-indicator {% if details.safety == 'EMERGENCY' %}safety-emergency{% elif escalated %}safety-urgent{% endif %}">Recorded safety outcome: <strong>{{ details.safety }}</strong></p>
+            {% if escalated %}
+            <p>The safety stop stays in place. This visit can only record an escalation decision.</p>
+            {% endif %}
+        </section>
+
+        <section class="patient-dashboard-visits" aria-labelledby="medication-allergies">
+            <h2 id="medication-allergies">Medication Allergies</h2>
+            <p><strong>{{ allergy_labels[encounter_allergies.status] }}</strong> · {{ 'Patient-reported' if details.drug_allergies else 'Not documented at intake' }}</p>
+            {% if encounter_allergies.status == 'unknown' %}<p class="safety-indicator safety-urgent">Allergy status is unknown. Clarify with the patient when possible.</p>{% endif %}
+            {% if encounter_allergies.medications %}<ul>{% for medication in encounter_allergies.medications %}<li>{{ medication }}</li>{% endfor %}</ul>{% endif %}
+            {% if review.drug_allergies %}
+            <p><strong>Clinician documentation:</strong> {{ allergy_labels[review.drug_allergies.status] }}{% if review.drug_allergies.medications %} · {{ review.drug_allergies.medications | join(', ') }}{% endif %} · {{ 'Clinician-verified' if review.drug_allergies.verified else 'Not clinician-verified' }}</p>
+            {% if review.drug_allergies.status == 'unknown' and encounter_allergies.status != 'unknown' %}<p class="safety-indicator safety-urgent">The saved review records an unknown allergy status.</p>{% endif %}
+            {% endif %}
+        </section>
+
+{# Approve only the saved revision. Unsaved inputs remain in the separate editor. #}        {% if review.approved_at or review.revision_id %}
+        <section class="patient-dashboard-visits">
+            <h2>{{ 'Approved visit decision' if review.approved_at else 'Review the saved decision' }}</h2>
+            <p><strong>{{ labels[review.decision] }}</strong></p>
+            {% if review.approved_at %}<p>Approved at <time datetime="{{ review.approved_at }}">{{ review.approved_at }}</time></p>{% endif %}
+            {% if details.notification %}
+            <p>Patient portal message sent <time datetime="{{ details.notification.sent_at }}">{{ details.notification.sent_at }}</time>.
+                {% if details.notification.read_at %}Read <time datetime="{{ details.notification.read_at }}">{{ details.notification.read_at }}</time>.
+                {% else %}Unread.{% endif %}
+            </p>
+            <p><a href="{{ url_for('clinician_messages', encounter_id=encounter_id) }}">View message in conversation</a></p>
+            {% endif %}
+            <h3>Patient-facing summary</h3>
+            <p class="visit-message-body">{{ review.patient_summary }}</p>
+            {% if review.patient_directions %}
+            <h3>Directions to Patient</h3>
+            <p class="visit-message-body">{{ review.patient_directions }}</p>
+            {% endif %}
+            {% if review.prescription %}
+            {% set prescription = review.prescription %}
+            {% include 'simulated_prescription.html' %}
+            {% endif %}
+            <details class="visit-assignment" {% if not review.approved_at %}open{% endif %}>
+                <summary>Clinician-edited SOAP note</summary>
+                {% with soap_allergies=review.drug_allergies, allergy_source='Clinician-verified' if review.drug_allergies and review.drug_allergies.verified else 'Not clinician-verified' %}
+                {% include 'soap_drug_allergies.html' %}
+                {% endwith %}
+                {% for name, label in note_fields %}
+                <h3>{{ label }}</h3><p class="visit-message-body">{{ review.edited_note[name] or '—' }}</p>
+                {% endfor %}
+            </details>
+            {% if approval_error %}<p class="patient-auth-error" role="alert">{{ approval_error }}</p>{% endif %}
+            {% if not review.approved_at and not review.drug_allergies %}
+            <p role="alert">Document Drug Allergies in the SOAP editor and save before signing.</p>
+            {% elif not review.approved_at and incomplete_prescription %}
+            <p role="alert">Complete the missing prescription fields and save again before signing.</p>
+            {% elif not review.approved_at and not error %}
+            <form method="post" action="{{ review_url }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="revision_id" value="{{ review.revision_id }}">
+                <label class="visit-check"><input type="checkbox" name="approved" value="1" required>
+                    I approve the saved SOAP note, patient-facing summary, and directions to the patient{% if review.prescription %}, and I verified the medication, dose, route, frequency, duration, quantity, and refills{% endif %}.
+                </label>
+                {% if review.decision == 'simulated_prescription' %}
+                <label class="visit-check"><input type="checkbox" name="allergies_reviewed" value="1" required> I reviewed the Drug Allergies section before approving this simulated prescription.</label>
+                {% endif %}
+                <button type="submit" name="action" value="approve">
+                    {{ 'Approve escalation record' if escalated else 'Approve & Complete Visit' }}
+                </button>
+            </form>
+            {% endif %}
+        </section>
+        {% endif %}
+
+        {% if not review.approved_at and (details.safety == 'CONTINUE' or escalated) %}
+        <section class="patient-dashboard-visits" id="soap-review">
+            <h2>Review and edit SOAP note</h2>
+            {% if details.ai_note %}
+            {% if review.revision_id %}
+            <p>The editor shows your saved review. You can fill empty fields from the AI draft.</p>
+            {% else %}
+            <p>The SOAP fields are prefilled from the AI draft. Verify and edit them before saving.</p>
+            {% endif %}
+            <details>
+                <summary>View original AI SOAP draft</summary>
+                {% with soap_allergies=details.drug_allergies, allergy_source='Patient-reported · From intake' if details.drug_allergies else 'Not documented at intake' %}
+                {% include 'soap_drug_allergies.html' %}
+                {% endwith %}
+                {% for name, label in note_fields %}
+                <h3>{{ label }}</h3>
+                <p class="visit-message-body">{{ details.ai_note.get(name) or '—' }}</p>
+                {% endfor %}
+            </details>
+            <template id="soap-prefill">
+                {% for name, label in note_fields %}<span data-soap-field="{{ name }}">{{ ai_prefill[name] }}</span>{% endfor %}
+            </template>
+            {% else %}
+            <p>No AI SOAP draft was saved for this encounter. You can enter the note manually.</p>
+            {% endif %}
+            {% set note = editor.edited_note or ai_prefill %}
+            {% if error %}<p class="patient-auth-error" role="alert">{{ error }}</p>{% endif %}
+            <form id="soap-review-form" method="post" action="{{ review_url }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                {% set drug_allergies = editor.drug_allergies or encounter_allergies %}
+                {% set clinician_allergies = true %}
+                {% include 'drug_allergy_fields.html' %}
+                {% for name, label in note_fields %}
+                <label for="review-{{ name }}">{{ label }}</label>
+                <textarea id="review-{{ name }}" name="{{ name }}" rows="2" maxlength="8000">{{ note.get(name) or '' }}</textarea>
+                {% endfor %}
+                {% if details.ai_note and review.revision_id %}
+                <button class="patient-account-link" id="fill-soap-blanks" type="button">Fill empty SOAP fields from AI draft</button>
+                <p id="soap-prefill-status" role="status"></p>
+                {% endif %}
+                <label for="patient-summary">Patient-facing summary</label>
+                <textarea id="patient-summary" name="patient_summary" rows="4" maxlength="4000" required>{{ editor.patient_summary or '' }}</textarea>
+                <label for="visit-decision">Visit decision</label>
+                <select id="visit-decision" name="decision" required>
+                    {% if escalated %}
+                    <option value="escalation">Document escalation</option>
+                    {% else %}
+                    <option value="no_prescription">Do Not Prescribe Medication</option>
+                    <option value="simulated_prescription" {% if editor.decision == 'simulated_prescription' %}selected{% endif %}>Prescribe Medication</option>
+                    {% endif %}
+                </select>
+                <label for="patient-directions">Directions to Patient</label>
+                <textarea id="patient-directions" name="patient_directions" rows="4" maxlength="4000">{{ editor.patient_directions or (editor.prescription or {}).get('directions', '') }}</textarea>
+{# The database independently validates the decision against the encounter safety outcome. #}                {% if not escalated %}
+                {% set prescription = editor.prescription or {} %}
+                <fieldset id="simulated-rx-fields" {% if editor.decision != 'simulated_prescription' %}hidden disabled{% endif %}>
+                    <legend>Simulation Only — Non-dispensable</legend>
+                    <label for="medication-search">Search medications</label>
+                    <input type="search" id="medication-search" autocomplete="off" placeholder="Search generic or brand name">
+                    <label for="medication-catalog">Medication catalog</label>
+                    <select id="medication-catalog">
+                        <option value="" selected>Select a medication</option>
+                        {% for medication in medication_catalog %}<option value="{{ medication }}">{{ medication }}</option>{% endfor %}
+                        <option value="other">Other (manual medication entry)</option>
+                    </select>
+                    {% for name, label in prescription_fields %}
+                    <label for="rx-{{ name }}">{{ label }}</label>
+                    {% if name in ('quantity', 'refills') %}
+                    <input id="rx-{{ name }}" name="{{ name }}" inputmode="numeric" pattern="[0-9]{1,{{ 6 if name == 'quantity' else 3 }}}"
+                           value="{{ prescription.get(name, '') }}">
+                    {% else %}
+                    <input id="rx-{{ name }}" name="{{ name }}" maxlength="1000" value="{{ prescription.get(name, '') }}">
+                    {% endif %}
+                    {% endfor %}
+                </fieldset>
+                {% endif %}
+                <button type="submit" name="action" value="save_review">Save for Approval</button>
+            </form>
+        </section>
+        {% elif not review.approved_at %}
+        <section class="patient-dashboard-visits">
+            <p role="alert">Visit completion requires a verified safety outcome.</p>
+        </section>
+        {% endif %}
+    </main>
+</body>
+</html>
